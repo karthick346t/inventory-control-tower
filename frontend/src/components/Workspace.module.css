@@ -1,0 +1,45 @@
+.workspace { height: 100dvh; display: flex; flex-direction: column; }
+.header {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  min-height: 64px;
+  background: white;
+  border-bottom: 1px solid var(--border);
+}
+.header img { width: 105px; margin: 0 6px 0 14px; }
+.header b { font-size: 20px; font-weight: 600; line-height: 32px; border-left: 1px solid var(--border); padding-left: 15px; }
+.header time { margin-left: auto; display: flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 500; }
+.header time svg, .side button svg { color: var(--secondary); }
+.header button:last-child { width: 44px; height: 44px; border-radius: var(--radius); border: 1px solid var(--border); margin-left: 56px; }
+.body { display: flex; min-height: 0; flex: 1; position: relative; }
+.body main { min-width: 0; flex: 1; padding: 17px 20px; display: flex; flex-direction: column; overflow: auto; }
+.resizable { container-type: inline-size; }
+.side {
+  background: white;
+  border-right: 1px solid var(--border);
+  width: 214px;
+  padding: 20px 8px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.side strong { color: var(--secondary); text-transform: uppercase; font-size: 12px; margin: 0 8px 16px; }
+.side nav > * { height: 42px; display: flex; align-items: center; gap: 9px; margin-bottom: 6px; padding: 0 11px; }
+.side nav a { color: inherit; text-decoration: none; border-radius: var(--radius); }
+.side nav a:hover { background: var(--background); }
+.side nav a[aria-current] { border-radius: var(--radius); color: var(--green); background: var(--selected); font-weight: 600; }
+.profile { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 18px 2px 14px; border-top: 1px solid var(--border); }
+.profile span { display: grid; place-items: center; border-radius: 50%; background: var(--green); color: white; width: 36px; height: 36px; }
+.profile small { display: block; color: var(--secondary); margin-top: 3px; }
+@media (max-width: 999px) {
+  .side { position: absolute; inset: 0 auto 0 0; z-index: 5; box-shadow: 5px 0 16px #19312314; }
+  .body main { padding: 12px; }
+  .header button:last-child { margin-left: 12px; }
+}
+@media (max-width: 680px) {
+  .header { flex-wrap: wrap; padding: 8px; gap: 6px; }
+  .header b { order: 1; width: 100%; font-size: 16px; line-height: 22px; border: 0; padding: 0; }
+  .header img { width: 80px; margin: 0; }
+  .header button:last-child { width: 30px; height: 30px; margin-left: 0; }
+}

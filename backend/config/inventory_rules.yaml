@@ -1,0 +1,52 @@
+version: 3
+business_clock:
+  local_timezone: Asia/Kolkata
+  production_timezone_source: rsc
+task:
+  create_on_entry: Medium
+  buyer_action_alerts: [Medium, High]
+  action_revision:
+    from_statuses: [Assigned, In Progress]
+    only_when_date_window_invalidates_action: true
+    next_status: Assigned
+    retain_officer: true
+    notify_officer: true
+    comment_field: comment
+  count_by: [rsc_number, po_id, article_id]
+delivery:
+  on_time_score: 100
+  penalty_per_late_day: 5
+  minimum_score: 0
+recovery:
+  recognize_on: Completed
+  compare_date: completion_date
+  full_loss_after_stop_sell: [Vendor Return, Markdown]
+  same_day_closure: eligible_before_code_date
+reallocation:
+  temporary_only: true
+  editable_statuses: [Approved, Declined]
+  edit_before: till_date
+  inclusive: false
+alert:
+  low_through_pct: 60
+  medium_through_pct: 80
+  after_stop_sell: Medium
+buyer_action:
+  options: [Vendor Return, Markdown, Donate, Dump]
+  requires_true_po_flag:
+    Vendor Return: vendor_return_allowed
+  # Windows are ordered by priority. "inclusive" starts the window on the named date.
+  windows:
+    - start: code_date
+      inclusive: true
+      allowed: [Dump]
+      preference: [Dump]
+    - start: stop_sell_date
+      inclusive: false
+      allowed: [Donate, Dump]
+      preference: [Donate, Dump]
+    - start: po_date_received
+      inclusive: true
+      allowed: [Vendor Return, Markdown, Donate, Dump]
+      recommend_for: [Medium, High]
+      preference: [Vendor Return, Markdown]

@@ -1,0 +1,31 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environment configuration
+.env
+.env.*
+!.env.example
+
+# Frontend dependencies and build
+frontend/node_modules/
+frontend/dist/
+
+# Local development documentation
+/docs/
+/AGENTS.md
+
+# Seed data and database backups
+/database/seeds/
+*.csv
+*.xlsx
+*.dump
+*.backup
+
+# Editor settings
+.vscode/
+
+# Logs
+*.log
