@@ -115,6 +115,43 @@ class VendorTests(unittest.TestCase):
         self.assertEqual(selected.records[0].total_po, 30)
         self.assertEqual(selected.records[0].performance_score, 94.5)
 
+    def test_fuzzy_identifiers_and_multiword_search(self) -> None:
+        self.session.add_all([
+            Vendor(vendor_id="VEN012", vendor_name="Northern Harvest Foods"),
+            VendorPerformance(
+                vendor_id="VEN012", rsc_number="A", date=date(2026, 11, 1),
+                total_po=5, performance_score=90, on_time_delivery_pct=90,
+                dump_pct=5, donate_pct=5, vendor_return_pct=5,
+            ),
+        ])
+        for search in ("ven021", "vne012", "VN012", "northren harvest"):
+            self.assertEqual(self.query(vendor_search=search).total, 1)
+        self.assertEqual(self.query(vendor_search="VEN013").total, 0)
+
+    def test_search_and_all_sort_columns_before_paging(self) -> None:
+        for key, name, number in (("V2", "Orchard Grove", 2), ("V3", "Orchrad", 3)):
+            self.session.add_all([
+                Vendor(vendor_id=key, vendor_name=name),
+                VendorPerformance(
+                    vendor_id=key, rsc_number="B", date=date(2026, 11, 1),
+                    total_po=number, performance_score=0, on_time_delivery_pct=80 + number,
+                    dump_pct=number, donate_pct=number, vendor_return_pct=number,
+                ),
+            ])
+        for column in ("vendor_id", "vendor_name", "total_po", "on_time_delivery_pct",
+                       "dump_pct", "donate_pct", "vendor_return_pct", "performance_score"):
+            for direction in ("asc", "desc"):
+                rows = [self.query(sort_by=column, sort_order=direction, page=i, page_size=1).records[0]
+                        for i in range(1, 4)]
+                values = [getattr(row, column) for row in rows]
+                self.assertEqual(values, sorted(values, reverse=direction == "desc"))
+                self.assertEqual(len({row.vendor_id for row in rows}), 3)
+        self.assertEqual([row.vendor_id for row in self.query(vendor_search="ORCHARD").records],
+                         ["V1", "V2", "V3"])
+        self.assertEqual(self.query(vendor_search="Orchadr", rscs=["C"]).total, 0)
+        with self.assertRaises(ValidationError):
+            VendorFilters(sort_by="unknown")
+
     def test_scope(self) -> None:
         self.assertEqual(self.query(rscs=["C"]).total, 0)
         self.assertEqual(self.query().rsc_options, ["A", "B"])

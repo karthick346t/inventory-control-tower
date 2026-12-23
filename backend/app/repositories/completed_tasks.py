@@ -8,6 +8,7 @@ from app.models import (
     Article, ICTUser, PurchaseOrder, ReallocationRequest, RoleScreen, TaskVersion,
     UserCategory, UserRSC, Vendor,
 )
+from app.repositories.search import search_priority
 from app.rules.recovery import recovered_value
 from app.schemas.completed_tasks import TaskFilters
 
@@ -43,7 +44,7 @@ def permitted_categories(user_id: str, today: date) -> Select:
     )
 
 
-def completion_events(task_id: str | None) -> Select:
+def completion_events(task_id: str | None, cutoff: datetime | None = None) -> Select:
     task = TaskVersion
     previous = func.lag(task.status).over(partition_by=task.task_id, order_by=task.updated_at)
     versions = select(
@@ -51,6 +52,8 @@ def completion_events(task_id: str | None) -> Select:
     )
     if task_id is not None:
         versions = versions.where(task.task_id == task_id)
+    if cutoff is not None:
+        versions = versions.where(task.updated_at <= cutoff)
     history = versions.subquery().c
 
     # Later Completed edits must not move the original completion timestamp.
@@ -72,10 +75,11 @@ def assigned_rscs(user_id: str) -> Select:
 
 
 def visible_tasks(
-    user_id: str, role: str, today: date, zone: ZoneInfo, task_id: str | None = None
+    user_id: str, role: str, today: date, zone: ZoneInfo, task_id: str | None = None,
+    categories: list[str] | None = None, cutoff: datetime | None = None,
 ) -> Select:
     task, po = TaskVersion, PurchaseOrder
-    events = completion_events(task_id).subquery()
+    events = completion_events(task_id, cutoff).subquery()
     local_date = func.date(func.timezone(zone.key, task.updated_at), type_=Date)
     recovered = recovered_value(
         task.inventory_cost, task.action_type, task.action_details, local_date,
@@ -103,6 +107,8 @@ def visible_tasks(
             Article.category_id.in_(permitted_categories(user_id, today)),
         )
     )
+    if categories and role == "Buyer":
+        statement = statement.where(Article.category_id.in_(categories))
     if role != "Buyer":
         statement = statement.where(task.officer_user_id == user_id)
     return statement
@@ -125,11 +131,12 @@ def task_page(
         statement = statement.where(fields.alert_type.in_(filters.alert_types))
     if filters.action_types:
         statement = statement.where(fields.action_type.in_(filters.action_types))
+    relevance = []
     if filters.article_search:
-        statement = statement.where(or_(
-            fields.article_name.icontains(filters.article_search, autoescape=True),
-            fields.article_id.icontains(filters.article_search, autoescape=True),
-        ))
+        candidates = statement.with_only_columns(fields.article_id, fields.article_name)
+        priority = search_priority(session, candidates, filters.article_search, fields.article_id)
+        statement = statement.where(priority.is_not(None))
+        relevance.append(priority)
 
     key = fields[filters.sort_by]
     order = key.desc() if filters.sort_order == "desc" else key.asc()
@@ -140,7 +147,7 @@ def task_page(
             fields.article_id, fields.article_name, fields.rsc, fields.completed_date,
             fields.value_recovered, func.count().over().label("total"),
         )
-        .order_by(order.nulls_last(), fields.task_id.asc())
+        .order_by(*relevance, order.nulls_last(), fields.task_id.asc())
         .limit(filters.page_size).offset(offset)
     )
     rows = list(session.execute(page).mappings())

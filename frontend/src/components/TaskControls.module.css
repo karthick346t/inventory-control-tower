@@ -1,6 +1,6 @@
 .high { color: var(--red); }
 .medium { color: var(--amber); }
-.select { position: relative; min-width: 0; }
+.select { grid-template-columns: minmax(0, 1fr); position: relative; min-width: 0; }
 .select button {
   width: 100%;
   display: flex;
@@ -17,8 +17,8 @@
   border-radius: var(--radius);
 }
 .select button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.select button::after { content: '▾'; font-size: 10px; color: var(--secondary); }
-.options { position: absolute; top: calc(100% + 4px); left: 0; min-width: min(160px, 100%); width: max-content; background: white; box-shadow: 0 4px 15px #19292222; border: 1px solid var(--border); border-radius: var(--radius); z-index: 3; padding: 4px 0; }
+.select button::after { content: '▾'; font-size: 17px; color: var(--heading); }
+.options { position: absolute; top: calc(100% + 4px); left: 0; min-width: min(160px, 100%); width: 100%; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; background: white; box-shadow: 0 4px 15px #19292222; border: 1px solid var(--border); border-radius: var(--radius); z-index: 3; padding: 4px 0; }
 .options label { display: flex; width: 100%; align-items: center; gap: 6px; padding: 8px; cursor: pointer; color: var(--text); font-weight: 400; font-size: 14px; text-transform: none; }
 .options label:hover { background: var(--selected); }
 .pages { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 9px 12px; font-size: 13px; background: white; border-top: 1px solid var(--border); }

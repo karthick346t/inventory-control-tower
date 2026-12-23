@@ -1,3 +1,5 @@
+import { useBuyerCategories } from '../context/BuyerCategories'
+import { MultiSelect } from './TaskControls'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 import logo from '../assets/sobeys.png'
@@ -26,18 +28,21 @@ export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: num
   </svg>
 }
 
-function Sidebar({ vendor, leadership }: { vendor: boolean; leadership: boolean }) {
+function Sidebar({ vendor, leadership, aged }: { vendor: boolean; leadership: boolean; aged: boolean }) {
+  const { buyer } = useBuyerCategories()
   return <aside className={styles.side} id="sidebar">
     <strong>Workspace</strong>
     <nav aria-label="Workspace">
-      <a href="#leadership" aria-current={leadership ? 'page' : undefined}>
+      {(!buyer || leadership) && <a href="#leadership" aria-current={leadership ? 'page' : undefined}>
         <Icon name="chart" />Insights
+      </a>}
+      <a href="#aged-inventory" aria-current={aged ? 'page' : undefined}>
+        <Icon name="tasks" />Aged Inventory Tasks
       </a>
-      <button disabled title="Unavailable"><Icon name="tasks" />Aged Inventory Tasks</button>
       <a href="#vendor-performance" aria-current={vendor ? 'page' : undefined}>
         <Icon name="chart" />Vendor Performance
       </a>
-      <a href="#completed-tasks" aria-current={!vendor && !leadership ? 'page' : undefined}>
+      <a href="#completed-tasks" aria-current={!vendor && !leadership && !aged ? 'page' : undefined}>
         <Icon name="clock" />Completed Tasks
       </a>
     </nav>
@@ -51,24 +56,33 @@ function Sidebar({ vendor, leadership }: { vendor: boolean; leadership: boolean 
 interface WorkspaceProps {
   today: string
   children: ReactNode
+  aged?: boolean
   vendor?: boolean
   leadership?: boolean
   panel?: ReactNode
 }
 
-export function Workspace({ today, children, vendor = false, leadership = false, panel }: WorkspaceProps) {
+export function Workspace({ today, children, aged = false, vendor = false, leadership = false, panel }: WorkspaceProps) {
   const [open, setOpen] = useState(() => window.innerWidth >= 1000)
+  const { buyer, options, selected, change } = useBuyerCategories()
+  const names = Object.values(options)
   return <div className={styles.workspace}>
     <header className={styles.header}>
       <button aria-label="Toggle sidebar" aria-expanded={open} aria-controls="sidebar"
         onClick={() => setOpen(!open)}><Icon name="menu" size={21} /></button>
       <img src={logo} alt="Sobeys" />
       <b>Inventory Control Tower</b>
-      <time dateTime={today}><Icon name="calendar" />{dateLabel(today)}</time>
+      {buyer && !leadership && !vendor && <div className={styles.category}>
+        <MultiSelect label="Category" disabled={names.length <= 1}
+          allLabel={names.length ? 'All Categories' : 'No access'} options={names}
+          selected={names.length === 1 ? names : selected.map(id => options[id])}
+          onChange={values => change(Object.keys(options).filter(id => values.includes(options[id])))} />
+      </div>}
+      <time dateTime={today}>{dateLabel(today)}</time>
       <button disabled aria-label="Notifications unavailable"><Icon name="bell" size={22} /></button>
     </header>
     <div className={styles.body}>
-      {open && <Sidebar vendor={vendor} leadership={leadership} />}
+      {open && <Sidebar aged={aged} vendor={vendor} leadership={leadership} />}
       <main className={panel ? styles.resizable : undefined}>{children}</main>
       {panel}
     </div>

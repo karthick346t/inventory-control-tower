@@ -1,6 +1,7 @@
+from decimal import Decimal
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from typing import Literal, Self
+from zoneinfo import ZoneInfo
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -9,6 +10,7 @@ type Action = Literal["Vendor Return", "Markdown", "Donate", "Dump"]
 
 
 class AlertThresholds(BaseModel):
+    after_stop_sell: Literal["Medium"]
     low_through_pct: float = Field(ge=0, le=100)
     medium_through_pct: float = Field(ge=0, le=100)
 
@@ -20,7 +22,7 @@ class AlertThresholds(BaseModel):
 
 
 class ActionWindow(BaseModel):
-    start: str
+    start: Literal["code_date", "stop_sell_date", "po_date_received"]
     inclusive: bool
     allowed: list[Action] = Field(min_length=1)
     preference: list[Action] = Field(min_length=1)
@@ -50,7 +52,78 @@ class BuyerActionConfig(BaseModel):
         return self
 
 
+class DueDateRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    anchor: Literal["stop_sell_date", "code_date", "today"]
+    suggestion_days: int = Field(strict=True)
+    latest_days: int = Field(strict=True)
+
+    @model_validator(mode="after")
+    def check_offsets(self) -> Self:
+        if self.suggestion_days > self.latest_days:
+            raise ValueError("Suggestion cannot exceed the due date limit")
+        if self.anchor == "today" and self.suggestion_days <= 0:
+            raise ValueError("Relative suggestion must be after today")
+        if self.anchor == "code_date" and self.latest_days >= 0:
+            raise ValueError("Due date must precede code date")
+        if self.anchor == "stop_sell_date" and self.latest_days > 0:
+            raise ValueError("Due date cannot follow stop-sell")
+        return self
+
+
+class RevisionConfig(BaseModel):
+    from_statuses: list[Literal["Assigned", "In Progress"]] = Field(min_length=1)
+    only_when_date_window_invalidates_action: Literal[True]
+    next_status: Literal["Assigned"]
+    retain_officer: Literal[True]
+
+
+class TaskConfig(BaseModel):
+    exposure_days: int = Field(gt=0)
+    markdown_min: int = Field(strict=True, ge=0)
+    markdown_max: int = Field(strict=True, le=100)
+    buyer_action_alerts: list[Literal["Medium", "High"]] = Field(min_length=1)
+    due_dates: dict[Action, DueDateRule]
+    action_revision: RevisionConfig
+
+    @model_validator(mode="after")
+    def check_markdown(self) -> Self:
+        if self.markdown_min > self.markdown_max:
+            raise ValueError("Invalid Markdown range")
+        return self
+
+
+class DeliveryConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    on_time_score: Decimal = Field(gt=0, le=100)
+    penalty_per_late_day: Decimal = Field(ge=0)
+    minimum_score: Decimal = Field(ge=0)
+
+    @model_validator(mode="after")
+    def check_floor(self) -> Self:
+        if self.minimum_score > self.on_time_score:
+            raise ValueError("Minimum delivery score exceeds on-time score")
+        return self
+
+
+class ScoreWeights(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    on_time: Decimal = Field(gt=0)
+    vendor_return: Decimal = Field(gt=0)
+    donate: Decimal = Field(gt=0)
+    dump: Decimal = Field(gt=0)
+
+
+class VendorConfig(BaseModel):
+    weights: ScoreWeights
+
+
 class RecoveryConfig(BaseModel):
+    recognize_on: Literal["Completed"]
+    compare_date: Literal["completion_date"]
     full_loss_after_stop_sell: list[Action]
 
 
@@ -65,13 +138,46 @@ class InventoryConfig(BaseModel):
     alert: AlertThresholds
     buyer_action: BuyerActionConfig
     recovery: RecoveryConfig
+    task: TaskConfig
+    delivery: DeliveryConfig
+    vendor_performance: VendorConfig
+
+    @model_validator(mode="after")
+    def check_actions(self) -> Self:
+        anchors = {
+            "Vendor Return": "stop_sell_date", "Markdown": "stop_sell_date",
+            "Donate": "code_date", "Dump": "today",
+        }
+        if {name: rule.anchor for name, rule in self.task.due_dates.items()} != anchors:
+            raise ValueError("Each action requires its matching due date anchor")
+        if set(self.buyer_action.options) != set(anchors):
+            raise ValueError("Missing buyer action")
+        if set(self.buyer_action.requires_true_po_flag) != {"Vendor Return"}:
+            raise ValueError("Vendor Return requires PO approval")
+        if set(self.recovery.full_loss_after_stop_sell) != {"Vendor Return", "Markdown"}:
+            raise ValueError("Invalid late recovery actions")
+        code, late, received = self.buyer_action.windows
+        if set(received.allowed) != set(anchors):
+            raise ValueError("Missing action in the receipt window")
+        if set(code.allowed) != {"Dump"} or set(late.allowed) != {"Donate", "Dump"}:
+            raise ValueError("Invalid actions after stop-sell or at code date")
+        return self
 
 
-def validate_inventory_config(path: Path) -> ZoneInfo:
+def load_inventory_config(path: Path) -> InventoryConfig:
     """Reject invalid thresholds and action settings before serving requests."""
     try:
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError:
         raise ValueError(f"Invalid YAML in {path.name}") from None
     rules = InventoryConfig.model_validate(config)
-    return ZoneInfo(rules.business_clock.local_timezone)
+    ZoneInfo(rules.business_clock.local_timezone)
+    return rules
+
+
+def validate_inventory_config(path: Path) -> ZoneInfo:
+    """Preserve the timezone interface for existing callers."""
+    return ZoneInfo(load_inventory_config(path).business_clock.local_timezone)
+
+
+inventory_rules = load_inventory_config(Path(__file__).resolve().parents[2] / "config" / "inventory_rules.yaml")

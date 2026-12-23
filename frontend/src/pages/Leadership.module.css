@@ -12,16 +12,17 @@
 .content p button { color: var(--green); text-decoration: underline; }
 .upper { grid-template-columns: minmax(270px, 29%) minmax(0, 1fr); }
 .lower { grid-template-columns: 1fr 1.05fr; }
-.controls, .controls > div span, .rscHeader, .vendorOrder { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.controls, .rscHeader, .vendorOrder { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rscHeader, .vendorOrder { justify-content: space-between; }
 .controls { align-items: end; }
-.controls > div { color: var(--secondary); font-size: 11px; text-transform: uppercase; font-weight: 600; }
-.controls > div span { margin-top: 5px; gap: 0; }
-.controls button, .controls output { border: 1px solid var(--border); height: 34px; border-radius: 5px; color: var(--green); min-width: 75px; text-transform: capitalize; }
+.controls label { color: var(--subheading); font-size: 11px; text-transform: uppercase; font-weight: 600; }
+
+.controls button, .controls input { border: 1px solid var(--border); height: 34px; border-radius: 5px; color: var(--green); min-width: 75px; text-transform: capitalize; }
 .controls button[aria-pressed=true] { background: var(--green); color: white; }
-.controls span button { background: var(--background); font-size: 17px; min-width: 30px; border-radius: 0; }
-.controls button:disabled { opacity: .45; }
-.controls output { min-width: 48px; font-size: 14px; border-inline: 0; border-radius: 0; display: grid; place-items: center; }
+.controls input { display: block; width: 76px; margin-top: 5px; text-align: center; font-size: 14px; }
+.vendorCard { display: flex; flex-direction: column; height: 355px; }
+.vendorList { margin-top: 6px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.lower { align-items: start; }
 .vendorRow { display: grid; grid-template-columns: 1.5fr 1fr auto; gap: 10px; margin-top: 15px; }
 .vendorRow meter { width: 100%; }
 @container (max-width: 920px) {

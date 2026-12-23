@@ -1,0 +1,70 @@
+.tabs { flex: none; margin-bottom: 7px; align-items: center; flex-wrap: wrap; }
+.vendor { margin-left: auto; width: min(340px, 45%); }
+.vendor > div, .pieHeader > div { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 12px; }
+.vendor div[role=group], .pieHeader div[role=group] { left: auto; right: 0; width: 80%; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.pair h2, .deadlines h3 { font-size: 18px; }
+.pair:first-child section strong { color: var(--green); }
+.pair:first-child h2 { font-size: 14px; }
+.pieHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; grid-column: 1/-1; flex-wrap: wrap; }
+.pieHeader > div { width: min(205px,100%); }
+.risk { display: grid; align-content: center; gap: 12px; height: calc(100% - 26px); }
+.risk button { display: grid; grid-template-columns: 68px 1fr auto; gap: 15px; align-items: center; padding: 8px; text-align: left; }
+.risk button span:nth-child(2) { width: 100%; }
+.risk b { min-width: 106px; text-align: right; }
+.risk i { display: block; height: 28px; background: #287d58; border-radius: 4px; }
+.risk button:nth-child(3n+2) i { background: var(--blue); }
+.risk button:nth-child(3n) i { background: #b69f70; }
+.deadlines { display: grid; gap: 10px; margin-top: 3px; grid-template-columns: repeat(auto-fit,minmax(min(285px,100%),1fr)); }
+.deadlines > div { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; border: 1px solid var(--border); padding: 8px; border-radius: var(--radius); }
+.deadlines h3 { grid-column: 1/-1; font-size: 16px; }
+.deadlines button { padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius); text-align: left; font-size: 13px; overflow-wrap: anywhere; }
+.deadlines :is(strong,b) { display: block; margin-top: 3px; font-size: 15px; }
+.deadlines button:hover, .risk button:hover, .quick button:hover { background: var(--background); }
+.dashboard.dashboard { gap: 10px; }
+.dashboard section, .metrics section { padding: 9px 14px; }
+.dashboard .pair:first-child section, .metrics.metrics section { padding-block: 7px; }
+.dashboard .pair strong, .metrics strong { font-size: clamp(22px, 1.8vw, 28px); }
+.metrics.metrics section { color: var(--heading); }
+.metrics.metrics section:nth-child(even) { color: var(--red); }
+.dashboard .pair:nth-child(2) { grid-template-columns: 1fr minmax(460px, 1fr); }
+.dashboard section:has(.pieHeader) {
+  display: grid;
+  grid-template-columns: clamp(210px, 15vw, 238px) minmax(0,1fr);
+  grid-template-rows: auto repeat(3, 1fr);
+  align-items: center;
+  gap: 4px 16px;
+}
+.pieHeader + :is(div,p) { grid-row: 2 / 5; width: 100%; margin: 0; }
+.pieHeader ~ :is(div,button):nth-child(n+3) { margin: 0; width: 100%; font-size: 14px; }
+.filters.filters { grid-template-columns: repeat(6,minmax(0,1fr)) auto; margin-bottom: 9px; }
+.filters > button { color: var(--green); }
+.filters div[role=group] { z-index: 5; }
+.filters div:has(> .range) { width: 242px; }
+.range { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 6px; gap: 8px; }
+.filters .range label { display: grid; min-width: 0; padding: 0; }
+.range span { grid-column: 1/-1; color: var(--red); text-transform: none; }
+.range input, .quick input { min-width: 0; height: 34px; padding-inline: 8px; border-radius: var(--radius); border: 1px solid var(--border); }
+.range input { width: 100%; }
+.quick { display: flex; gap: 8px; margin: 10px 0; align-items: center; flex-wrap: wrap; }
+.quick h2 { margin-right: auto; font-size: 18px; }
+.quick button { background: white; color: var(--green); padding: 7px 13px; font-weight: 600; border: 1px solid var(--border); border-radius: var(--radius); }
+.quick button[aria-pressed=true] { color: white; background: var(--green); }
+@media(max-width: 1100px) {
+  .filters.filters { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .filters div:has(> .range) { left: auto; right: 0; }
+  .dashboard .pair:nth-child(2) { grid-template-columns: minmax(0,1fr); }
+  .risk { height: auto; }
+}
+@media(max-width: 760px) {
+  .filters.filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .filters div:has(> .range) { left: 0; right: auto; }
+  .vendor { width: 100%; margin-block: 8px; }
+  .tabs a { padding-inline: 10px; }
+  .risk button { gap: 6px; padding-inline: 0; }
+  .quick h2 { width: 100%; }
+}
+@media(max-width: 500px) {
+  .pair.pair, .dashboard section:has(.pieHeader) { grid-template-columns: minmax(0,1fr); }
+  .pieHeader + :is(div,p) { max-width: 220px; margin: auto; }
+}

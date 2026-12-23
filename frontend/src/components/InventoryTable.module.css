@@ -1,0 +1,22 @@
+.scroll { flex: 1; overflow: auto; background: white; }
+.scroll table { table-layout: fixed; border-spacing: 0; text-align: left; }
+.scroll th, .scroll td { padding: 5px 9px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.scroll th { font-size: 12px; color: var(--subheading); background: #f6f8f7; height: 42px; position: sticky; top: 0; z-index: 2; text-transform: uppercase; }
+.scroll th div { display: flex; align-items: center; justify-content: space-between; }
+.scroll th button { padding: 3px; color: var(--secondary); transform: rotate(35deg); }
+.scroll th button[aria-pressed=true] { color: var(--green); transform: none; }
+.scroll tbody tr { background: white; }
+.scroll tbody tr:nth-child(even) { background: #fafcfb; }
+.scroll tbody tr:hover { background: var(--selected); }
+.scroll td { height: 42px; background: inherit; }
+.scroll .check, .scroll .pinned { position: sticky; z-index: 1; box-shadow: 1px 0 var(--border); }
+.scroll .check { left: 0; text-align: center; }
+.scroll th:is(.check,.pinned) { z-index: 3; background: var(--selected); }
+.status { color: var(--secondary); font-weight: 600; }
+.status[data-status="Assigned"] { color: var(--blue); }
+.status[data-status="In Progress"] { color: var(--purple); }
+.scroll input:disabled { cursor: default; }
+.scroll p { text-align: center; padding: 30px; }
+.footer { display: flex; gap: 10px; align-items: center; background: white; padding-left: 12px; font-size: 13px; flex-wrap: wrap; }
+.footer > button { padding: 6px 10px; color: var(--secondary); border: 1px solid var(--border); border-radius: var(--radius); }
+.footer nav { flex: 1; flex-wrap: wrap; min-width: min(340px,100%); }

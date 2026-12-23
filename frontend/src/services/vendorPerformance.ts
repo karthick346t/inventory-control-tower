@@ -2,6 +2,8 @@ import type { VendorPage, VendorQuery } from '../types/vendorPerformance'
 
 export async function getVendors(query: VendorQuery, signal: AbortSignal, context: 'buyer' | 'leadership' = 'buyer') {
   const params = new URLSearchParams({ page: String(query.page) })
+  if (query.sortBy) params.set('sort_by', query.sortBy)
+  if (query.pageSize) params.set('page_size', String(query.pageSize))
   if (query.year) params.set('year', String(query.year))
   if (query.month) params.set('month', String(query.month))
   if (query.search.trim()) params.set('vendor_search', query.search.trim())

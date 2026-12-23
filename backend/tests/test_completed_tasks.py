@@ -112,6 +112,27 @@ class CompletedTasksTests(unittest.TestCase):
             action_types=["Dump", "Donate"], article_search="b20",
         ), ["b"])
 
+    def test_article_id_typo_and_relevance_across_pages(self) -> None:
+        self.session.add_all([
+            Article(article_id="ART012", article_description="Apple Juice", category_id="fruit"),
+            Article(article_id="ART030", article_description="Apples", category_id="fruit"),
+        ])
+        self.version("first", hour=9)
+        self.version("partial", hour=10, article_id="ART012")
+        self.version("other", hour=11, article_id="ART030")
+        self.assertEqual(self.ids(article_search="art021"), ["partial"])
+        self.assertEqual(self.ids(article_search="apple", page=1, page_size=1), ["first"])
+        self.assertEqual(self.ids(article_search="apple", page=2, page_size=1), ["other"])
+
+    def test_article_typo_respects_filters_and_scope(self) -> None:
+        self.version("visible")
+        self.version("unrelated", article_id="B20")
+        self.version("outside", rsc_number="outside")
+        for term in ("ApPle", "appl", "appel", "aple", "applle", "applx"):
+            self.assertEqual(self.ids(article_search=term), ["visible"])
+        self.assertEqual(self.ids(article_search="apxzz"), [])
+        self.assertEqual(self.ids(article_search="appel", rscs=["west"]), [])
+
     def test_numeric_sort_before_paging(self) -> None:
         for key, price in (("a", "9"), ("b", "100"), ("c", "9")):
             self.version(key, cost=price)
@@ -195,6 +216,18 @@ class CompletedTasksTests(unittest.TestCase):
         outcome = view_task(self.session, "missing", TODAY, ZONE).financial_outcome
         self.assertIsNone(outcome.value_recovered)
         self.assertIsNone(outcome.shrink)
+
+    def test_revised_completion_and_officer_comment(self) -> None:
+        self.version("a", hour=6, status="Assigned", executed_user_id="buyer")
+        self.version("a", hour=7, status="Assigned", comment="Awaiting revision")
+        self.version("a", hour=8, status="Assigned", action="Dump", executed_user_id="buyer")
+        self.version("a", hour=9, status="In Progress", action="Dump")
+        self.version("a", action="Dump")
+        detail = view_task(self.session, "a", TODAY, ZONE)
+        self.assertEqual(detail.action_history[-2].attribution, "recorded")
+        self.assertEqual(detail.financial_outcome.action_type, "Dump")
+        self.assertEqual(detail.financial_outcome.value_recovered, 0)
+        self.assertEqual(detail.financial_outcome.shrink, 9)
 
     def test_history_and_attribution(self) -> None:
         self.version("a", hour=6, status="Pending")

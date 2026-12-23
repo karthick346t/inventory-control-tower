@@ -8,12 +8,12 @@
   border-bottom: 1px solid var(--border);
 }
 .header img { width: 105px; margin: 0 6px 0 14px; }
-.header b { font-size: 20px; font-weight: 600; line-height: 32px; border-left: 1px solid var(--border); padding-left: 15px; }
+.header b { color: var(--heading); font-size: 20px; font-weight: 600; line-height: 32px; border-left: 1px solid var(--border); padding-left: 15px; }
 .header time { margin-left: auto; display: flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 500; }
 .header time svg, .side button svg { color: var(--secondary); }
-.header button:last-child { width: 44px; height: 44px; border-radius: var(--radius); border: 1px solid var(--border); margin-left: 56px; }
+.header > button:last-child { width: 44px; height: 44px; border-radius: var(--radius); border: 1px solid var(--border); margin-left: 56px; }
 .body { display: flex; min-height: 0; flex: 1; position: relative; }
-.body main { min-width: 0; flex: 1; padding: 17px 20px; display: flex; flex-direction: column; overflow: auto; }
+.body main { scrollbar-gutter: stable; min-width: 0; flex: 1; padding: 17px 20px; display: flex; flex-direction: column; overflow: auto; }
 .resizable { container-type: inline-size; }
 .side {
   background: white;
@@ -35,11 +35,22 @@
 @media (max-width: 999px) {
   .side { position: absolute; inset: 0 auto 0 0; z-index: 5; box-shadow: 5px 0 16px #19312314; }
   .body main { padding: 12px; }
-  .header button:last-child { margin-left: 12px; }
+  .header > button:last-child { margin-left: 12px; }
 }
 @media (max-width: 680px) {
   .header { flex-wrap: wrap; padding: 8px; gap: 6px; }
   .header b { order: 1; width: 100%; font-size: 16px; line-height: 22px; border: 0; padding: 0; }
   .header img { width: 80px; margin: 0; }
-  .header button:last-child { width: 30px; height: 30px; margin-left: 0; }
+  .header > button:last-child { width: 30px; height: 30px; margin-left: 0; }
+}
+
+.category { margin-left: auto; width: 265px; padding: 0 16px; color: var(--secondary); }
+.category + time { margin-left: 0; }
+.category button:disabled { background: var(--background); cursor: default; }
+.category > div { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 10px; }
+.category div[role=group] { z-index: 9; left: auto; right: 0; width: 170px; }
+@media (max-width: 980px) {
+  .header:has(.category) { flex-wrap: wrap; padding-block: 6px; }
+  .category { order: 2; width: 100%; padding: 4px 0; }
+  .category + time { margin-left: auto; }
 }

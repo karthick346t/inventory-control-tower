@@ -1,6 +1,8 @@
 export interface VendorQuery {
   search: string
   rscs: string[]
+  sortBy?: keyof VendorPage['records'][number]
+  pageSize?: number
   sortOrder: 'asc' | 'desc'
   year?: number
   month?: number

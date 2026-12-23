@@ -1,3 +1,4 @@
+import { useBuyerCategories } from '../context/BuyerCategories'
 import { useEffect, useRef, useState } from 'react'
 import { Workspace, Icon } from '../components/Workspace'
 import { Alert, MultiSelect, Pagination } from '../components/TaskControls'
@@ -36,6 +37,7 @@ function DateField({ label, value, min, max, onChange }: {
 }
 
 export function CompletedTasks() {
+  const { selected, ready } = useBuyerCategories()
   const [query, setQuery] = useState<TaskQuery>(defaults)
   const [search, setSearch] = useState('')
   const [rscOptions, setRscOptions] = useState<string[]>([])
@@ -47,6 +49,11 @@ export function CompletedTasks() {
   const pendingSearch = search !== query.search
 
   useEffect(() => {
+    setQuery(current => current.page === 1 ? current : { ...current, page: 1 })
+    setTaskId('')
+  }, [selected])
+
+  useEffect(() => {
     if (!pendingSearch) return
     const timer = window.setTimeout(() => {
       setQuery(current => ({ ...current, search, page: 1 }))
@@ -55,11 +62,10 @@ export function CompletedTasks() {
   }, [search, pendingSearch])
 
   useEffect(() => {
-    setData(undefined)
     setError('')
-    if (invalid || pendingSearch) return
+    if (!ready || invalid || pendingSearch) return
     const controller = new AbortController()
-    getTasks(query, controller.signal).then(result => {
+    getTasks({ ...query, categories: selected }, controller.signal).then(result => {
       if (controller.signal.aborted) return
       setRscOptions(result.data.rsc_options)
       setData(result.data)
@@ -70,7 +76,7 @@ export function CompletedTasks() {
       }
     })
     return () => controller.abort()
-  }, [query, invalid, pendingSearch])
+  }, [query, invalid, pendingSearch, selected, ready])
 
   // Leave both dates out of the first request so FastAPI chooses the business day.
   const from = query.from || defaultStart(today)
@@ -106,18 +112,15 @@ export function CompletedTasks() {
     {invalid ? <p role="alert">From date must be on or before To date.</p>
       : error ? <p role="alert" className={styles.message}>{error} <button onClick={() => filter({})}>Retry</button></p>
       : !data ? <p role="status" className={styles.message}>Loading completed tasks…</p>
-      : !data.records.length ? <p role="status" className={styles.message}>No completed tasks match your filters.</p>
       : <section className={styles.results} aria-label="Completed Tasks results">
         <div className={styles.scroll} tabIndex={0}>
           <table aria-label="Completed Tasks">
             <thead><tr>
               <th>Task ID</th><th>Alert</th><th>Action type</th><th>Article ID</th>
               <th>Article name</th><th>RSC</th><th>Completed date</th>
-              <th aria-sort={direction}>
+              <th aria-sort={direction} tabIndex={0} aria-describedby="recovery-help">
                 <div className={styles.sort}>
                   Value recovered
-                  <span className={styles.info} tabIndex={0} role="img" aria-label="Value recovered in CAD"
-                    aria-describedby="recovery-help"><Icon name="info" /></span>
                   <span role="tooltip" id="recovery-help" className={styles.tooltip}>
                     Vendor Return: Full inventory cost.<br />
                     Markdown: Inventory cost × (1 - Markdown % / 100).<br />
@@ -134,11 +137,12 @@ export function CompletedTasks() {
               </th>
             </tr></thead>
             <tbody>
+              {!data.records.length && <tr><td colSpan={8} role="status">No completed tasks match your filters.</td></tr>}
               {data.records.map(row => <tr key={row.task_id}>
                 <td>{row.task_id}</td>
                 <td><Alert value={row.alert_type} /></td>
                 <td>{actionLabel(row.action_type, row.markdown_percentage)}</td>
-                <td>{row.article_id}</td>
+                <td><strong>{row.article_id}</strong></td>
                 <td><button className={styles.article} onClick={() => setTaskId(row.task_id)}>
                   {row.article_name}
                 </button></td>
@@ -149,7 +153,7 @@ export function CompletedTasks() {
             </tbody>
           </table>
         </div>
-        <Pagination data={data} onPage={page => filter({ page })} />
+        {data.records.length > 0 && <Pagination data={data} onPage={page => filter({ page })} />}
       </section>}
     {taskId && <ViewTask taskId={taskId} onClose={() => setTaskId('')} />}
   </Workspace>

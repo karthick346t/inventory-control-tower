@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { Insights, Performance } from '../types/leadership'
 import { dateLabel, money } from '../utils/format'
 import { Icon } from './Workspace'
@@ -17,9 +18,11 @@ const series = [
 export const months = Array.from({ length: 12 }, (_, index) =>
   new Date(2000, index, 1).toLocaleString('en-US', { month: 'long' }))
 
-export function Heading({ children, tip }: { children: ReactNode; tip: string }) {
-  return <h2 className={styles.heading}>{children}
-    <span tabIndex={0} aria-label={tip}><Icon name="info" /><span role="tooltip">{tip}</span></span>
+export function Heading({ children, tip, kpi }: { children: ReactNode; tip: string; kpi?: boolean }) {
+  return <h2 className={styles.heading} tabIndex={kpi ? undefined : 0}>
+    {children}
+    {kpi ? <span tabIndex={0} aria-label={tip}><Icon name="info" /><span role="tooltip">{tip}</span></span>
+      : <span role="tooltip" className={styles.chartTip}>{tip}</span>}
   </h2>
 }
 
@@ -32,48 +35,125 @@ export function Cards({ totals }: Pick<Insights, 'totals'>) {
   ] as const
   return <div className={styles.cards}>{metrics.map(([name, amount, tip]) =>
     <section key={name}>
-      <Heading tip={tip + (amount ? ' ' + money(amount) : '')}>{name}</Heading>
+      <Heading kpi tip={tip + (amount ? ' ' + money(amount) : '')}>{name}</Heading>
       <strong>{amount ? compact.format(Number(amount)) : '—'}</strong>
     </section>)}</div>
 }
 
-export function Severity({ severity }: Pick<Insights, 'severity'>) {
+export function Severity({ severity, controls, onSelect }: Pick<Insights, 'severity'> & {
+  controls?: ReactNode
+  onSelect?: (alert: 'Medium' | 'High') => void
+}) {
+  function select(value: string) {
+    if (value === 'Medium' || value === 'High') onSelect?.(value)
+  }
+  const hover = useChartTooltip()
   const [active, setActive] = useState<string>()
   const slices = severity.filter(item => Number(item.percentage) > 0)
   const selected = slices.find(item => item.severity === active)
+  const boundaries: number[] = []
   let offset = 0
   return <section>
-    <Heading tip="Each severity’s inventory value divided by total inventory × 100.">Inventory in each alert type</Heading>
+    {controls ?? <Heading tip="Each severity’s inventory value divided by total inventory × 100.">Inventory in each alert type</Heading>}
     {slices.length ? <div className={styles.pie}>
       <svg viewBox="0 0 100 100" aria-label="Inventory by severity">
         {/* An opaque backing keeps antialiased edges from showing the white panel. */}
         <circle cx="50" cy="50" r="49.9" fill={colors[slices[0].severity]} />
         {slices.map(item => {
           const start = offset
+          boundaries.push(start)
           offset += Number(item.percentage)
-          const label = item.severity + ' · ' + money(item.value) + ' · ' + Number(item.percentage).toFixed(1) + '%'
+          const label = item.severity + ' · ' + money(item.value)
           return <circle key={item.severity} cx="50" cy="50" r="25" pathLength="100" fill="none"
+            role={onSelect && item.severity !== 'Low' ? 'button' : undefined}
+            onClick={() => select(item.severity)}
+            onKeyDown={event => {
+              if (onSelect && item.severity !== 'Low' && ['Enter', ' '].includes(event.key)) {
+                event.preventDefault()
+                select(item.severity)
+              }
+            }}
             tabIndex={0} aria-label={label} onFocus={() => setActive(item.severity)}
             onBlur={() => setActive(undefined)} onPointerEnter={() => setActive(item.severity)}
             onPointerLeave={() => setActive(undefined)}
+            {...(onSelect ? hover.target(label) : {})}
             stroke={colors[item.severity]} strokeWidth="50" transform="rotate(-90 50 50)"
             strokeDasharray={slices.length === 1 ? undefined : item.percentage + ' 100'}
             strokeDashoffset={-start} />
         })}
+        {onSelect && boundaries.length > 1 && boundaries.map(angle =>
+          <line key={angle} x1="50" y1="50" x2="50" y2="0" stroke="white"
+            strokeWidth=".6" pointerEvents="none" transform={`rotate(${angle * 3.6} 50 50)`} />)}
       </svg>
-      {selected && <span role="tooltip" className={styles.detail}>
-        {selected.severity} · {money(selected.value)} · {Number(selected.percentage).toFixed(1)}%
+      {onSelect ? hover.tooltip : selected && <span role="tooltip" className={styles.detail}>
+        {selected.severity} · {money(selected.value)}
       </span>}
     </div> : <p>No inventory for this period.</p>}
-    {severity.map(item => <div className={styles.slice} key={item.severity}>
+    {severity.map(item => {
+      const label = <>
       <span style={{ color: colors[item.severity] }}><i />{item.severity}</span>
-      <b title={money(item.value)}>{compact.format(Number(item.value))}</b>
-      <span>{item.percentage === null ? '—' : Number(item.percentage).toFixed(1) + '%'}</span>
-    </div>)}
+      <b title={money(item.value)}>{onSelect ? money(item.value) : compact.format(Number(item.value))}</b>
+      </>
+      return onSelect && item.severity !== 'Low'
+        ? <button className={styles.slice} key={item.severity} onClick={() => select(item.severity)}>{label}</button>
+        : <div className={styles.slice} key={item.severity}>{label}</div>
+    })}
   </section>
 }
 
-export function Trend({ trend, month, year }: Insights) {
+export function useChartTooltip() {
+  const [tip, setTip] = useState<{ text: string; x: number; y: number }>()
+  const element = useRef<HTMLDivElement>(null)
+  const hide = () => setTip(undefined)
+
+  useEffect(() => {
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const box = element.current
+    if (!tip || !box) return
+    function position(cursor: number, size: number, limit: number) {
+      const preferred = cursor + 14 + size <= limit - 8 ? cursor + 14 : cursor - size - 14
+      return Math.max(8, Math.min(preferred, limit - size - 8))
+    }
+    box.style.left = position(tip.x, box.offsetWidth, document.documentElement.clientWidth) + 'px'
+    box.style.top = position(tip.y, box.offsetHeight, window.innerHeight) + 'px'
+  }, [tip])
+
+  function target(text: string) {
+    function follow(event: PointerEvent) {
+      setTip({ text, x: event.clientX, y: event.clientY })
+    }
+    return {
+      tabIndex: 0,
+      'aria-label': text,
+      onPointerEnter: follow,
+      onPointerMove: follow,
+      onPointerLeave: hide,
+      onPointerCancel: hide,
+      onBlur: hide,
+      onFocus(event: FocusEvent) {
+        if (!event.currentTarget.matches(':focus-visible')) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        setTip({ text, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
+      },
+    }
+  }
+
+  const tooltip = tip && createPortal(
+    <div ref={element} role="tooltip" className={styles.cursorTip}>{tip.text}</div>, document.body,
+  )
+  return { target, tooltip }
+}
+
+export function Trend({ trend, year }: Insights) {
+  const { target, tooltip } = useChartTooltip()
   const peak = Math.max(1, ...trend.flatMap(point => series.map(line => Number(point[line.key]))))
   const step = 10 ** (Math.floor(Math.log10(peak)) - 1)
   const scale = Math.ceil(peak / (step * 2)) * step * 2
@@ -88,13 +168,11 @@ export function Trend({ trend, month, year }: Insights) {
     {!trend.length ? <p>No monthly snapshots available.</p> :
       <div className={styles.scroll}>
         <svg className={styles.trend} viewBox="0 0 740 235" aria-label={'Monthly trend for ' + year}>
-          {month && <rect x={x(month) - 26} y="8" width="52" height="224" fill="#f3f8f5" />}
           {[0, scale / 2, scale].map(value => <g key={value}>
             <line x1="65" x2="734" y1={y(value)} y2={y(value)} stroke="var(--border)" />
             <text x="0" y={y(value) + 4}>{value ? compact.format(value) : '$0'}</text>
           </g>)}
-          {months.map((name, i) => <text key={name} x={x(i + 1)} y="225" textAnchor="middle"
-            fontWeight={i + 1 === month ? 700 : 400}>{name.slice(0, 3)}</text>)}
+          {months.map((name, i) => <text key={name} x={x(i + 1)} y="225" textAnchor="middle">{name.slice(0, 3)}</text>)}
           {series.map(({ key, color }) => <g key={key}>
             {trend.map((point, i) => {
               const previous = trend[i - 1]
@@ -107,26 +185,18 @@ export function Trend({ trend, month, year }: Insights) {
             })}
           </g>)}
           {trend.map(point => {
-            const center = x(point.month)
-            const left = center > 490 ? center - 240 : center + 10
-            return <g key={point.month} className={styles.month} tabIndex={0}>
-              <rect x={center - 28} y="8" width="56" height="224" fill="transparent" />
-              <g role="tooltip">
-                <line x1={center} x2={center} y1="10" y2="204" stroke="var(--secondary)" strokeDasharray="4 3" />
-                <rect x={left} y="35" width="230" height="110" rx="6" fill="white" stroke="var(--border)" />
-                <text x={left + 12} y="56" fontWeight="bold" fill="var(--text)">{months[point.month - 1]} {year}</text>
-                {series.map(({ key, color, label }, index) => <g key={key}>
-                  <circle cx={center} cy={y(Number(point[key]))} r="5" fill={color} stroke="white" />
-                  <rect x={left + 12} y={70 + index * 24} width="9" height="9" fill={color} />
-                  <text x={left + 26} y={79 + index * 24}>{label}</text>
-                  <text x={left + 219} y={79 + index * 24} textAnchor="end" fill="var(--text)">
-                    {money(point[key])}
-                  </text>
-                </g>)}
-              </g>
+            const text = [
+              months[point.month - 1] + ' ' + year,
+              'At Risk: ' + money(point.at_risk),
+              'Value Recovered: ' + money(point.recovered),
+              'Shrink: ' + money(point.lost),
+            ].join('\n')
+            return <g key={point.month} className={styles.month} {...target(text)}>
+              <rect x={x(point.month) - 28} y="8" width="56" height="224" fill="transparent" />
             </g>
           })}
         </svg>
+        {tooltip}
       </div>}
   </section>
 }
@@ -156,9 +226,9 @@ export function Actions({ actions }: Pick<Insights, 'actions'>) {
 }
 
 const recoveryBands = [
-  { minimum: 90, color: '#287d58', label: '90–100%' },
-  { minimum: 85, color: 'var(--blue)', label: '85% to <90%' },
-  { minimum: 0, color: '#bc810e', label: 'Below 85%' },
+  { minimum: 80, color: 'var(--green)', label: '80–100%' },
+  { minimum: 60, color: '#29835a', label: '60% to <80%' },
+  { minimum: 0, color: '#83c7a0', label: 'Below 60%' },
 ]
 
 function recoveryAxis(rates: number[]) {
@@ -177,6 +247,7 @@ function recoveryAxis(rates: number[]) {
 }
 
 export function RSCBars({ records }: Pick<Performance, 'records'>) {
+  const { target, tooltip } = useChartTooltip()
   if (!records.length) return <p>No RSCs with a recovery percentage for these filters.</p>
   const axis = recoveryAxis(records.map(row => Number(row.recovery_pct)))
   return <>
@@ -192,9 +263,12 @@ export function RSCBars({ records }: Pick<Performance, 'records'>) {
             const rate = Number(row.recovery_pct)
             const height = axis.height(rate)
             const band = recoveryBands.find(item => rate >= item.minimum)
-            return <div key={row.rsc_number} tabIndex={0}>
-              <span className={styles.detail}>{row.rsc_number} · {dateLabel(row.as_of)}<br />
-                Recovered {money(row.recovered)}<br />Shrink {money(row.lost)}</span>
+            const text = [
+              row.rsc_number + ' · ' + dateLabel(row.as_of),
+              'Recovered ' + money(row.recovered),
+              'Shrink ' + money(row.lost),
+            ].join('\n')
+            return <div key={row.rsc_number} {...target(text)}>
               <b style={{ bottom: height }}>{rate.toFixed(1)}%</b>
               <div style={{ height, backgroundColor: band?.color }} />
               <small>{row.rsc_number}</small>
@@ -203,5 +277,6 @@ export function RSCBars({ records }: Pick<Performance, 'records'>) {
         </div>
       </div>
     </div>
+    {tooltip}
   </>
 }

@@ -8,6 +8,10 @@ class VendorFilters(BaseModel):
 
     vendor_search: str | None = Field(None, min_length=1, max_length=200)
     rscs: list[Annotated[str, Field(min_length=1, max_length=50)]] = Field(default_factory=list)
+    sort_by: Literal[
+        "vendor_id", "vendor_name", "total_po", "on_time_delivery_pct", "dump_pct",
+        "donate_pct", "vendor_return_pct", "performance_score",
+    ] = "performance_score"
     sort_order: Literal["asc", "desc"] = "desc"
     year: int | None = Field(None, ge=1, le=9999)
     month: int | None = Field(None, ge=1, le=12)

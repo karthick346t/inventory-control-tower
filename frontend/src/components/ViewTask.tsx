@@ -1,3 +1,7 @@
+import { useBuyerCategories } from '../context/BuyerCategories'
+import { TaskFields, useTaskSave } from './TaskReview'
+import { getOpenTask } from '../services/buyer'
+import type { OpenTask } from '../types/buyer'
 import { useEffect, useRef, useState } from 'react'
 import { getTask } from '../services/completedTasks'
 import type { HistoryEvent, TaskDetails } from '../types/completedTasks'
@@ -36,16 +40,22 @@ function ActionHistory({ events }: { events: HistoryEvent[] }) {
   </section>
 }
 
-function Details({ task }: { task: TaskDetails }) {
-  const { header, product, freshness_timeline: dates, location_and_vendor: location,
-    financial_outcome: outcome } = task
+function Details({ task }: { task: TaskDetails | OpenTask }) {
+  const { product, freshness_timeline: dates, location_and_vendor: location } = task
+  const header = 'item' in task
+    ? { alert_type: task.item.alert, status: task.item.status, due_date: task.item.due_date }
+    : task.header
+  const outcome = 'item' in task
+    ? { cost_at_risk: task.item.cost, action_type: task.item.action, markdown_percentage: task.item.markdown_percentage }
+    : task.financial_outcome
   return <div className={styles.content}>
     <div className={styles.left}>
       <div className={styles.summary}>
         <span>Alert: <Alert value={header.alert_type} /></span>
         <span>Status: <strong>{header.status}</strong></span>
         <span>Due date: <b>{dateLabel(header.due_date)}</b></span>
-        <span>Completed: <b>{timestamp(header.completed_at)}</b></span>
+         {'item' in task ? <span>Assigned officer: <b>{task.officer ?? '—'}</b></span>
+          : <span>Completed: <b>{timestamp(task.header.completed_at)}</b></span>}
       </div>
       <section>
         <h3>Product</h3>
@@ -75,24 +85,38 @@ function Details({ task }: { task: TaskDetails }) {
         </dl>
       </section>
       <section>
-        <h3>Financial outcome</h3>
+        <h3>{'item' in task ? 'Financial exposure' : 'Financial outcome'}</h3>
         <dl>
           <div><dt>Cost at risk</dt><dd><b>{money(outcome.cost_at_risk)}</b></dd></div>
           <div><dt>Action</dt><dd data-action={outcome.action_type}>
             <b>{actionLabel(outcome.action_type, outcome.markdown_percentage)}</b>
           </dd></div>
-          <div><dt>Value recovered</dt><dd><b>{money(outcome.value_recovered)}</b></dd></div>
-          <div><dt>Shrink</dt><dd><b>{money(outcome.shrink)}</b></dd></div>
+          {'item' in task ? <>
+            <div><dt>Recommended action</dt><dd>{task.recommended ?? '—'}</dd></div>
+            <div><dt>Vendor ID</dt><dd>{task.item.vendor_id}</dd></div>
+          </> : <>
+            <div><dt>Value recovered</dt><dd><b>{money(task.financial_outcome.value_recovered)}</b></dd></div>
+            <div><dt>Shrink</dt><dd><b>{money(task.financial_outcome.shrink)}</b></dd></div>
+          </>}
         </dl>
       </section>
+      {'item' in task && task.item.status !== 'Pending' && <TaskFields task={task} />}
+      {'item' in task && task.item.status === 'Pending' && <section>
+        <h3>Available actions and due dates</h3>
+        {Object.entries(task.available).map(([action, dates]) => <p key={action}>
+          <b>{action}</b> · {dateLabel(dates.earliest)} – {dateLabel(dates.latest)} · Suggested {dateLabel(dates.suggested)}
+        </p>)}
+      </section>}
     </div>
     <ActionHistory events={task.action_history} />
   </div>
 }
 
-export function ViewTask({ taskId, onClose }: { taskId: string; onClose: () => void }) {
+export function ViewTask({ taskId, onClose, openTask = false, refresh }: { refresh?: () => void; taskId: string; openTask?: boolean; onClose: () => void }) {
+  const { saving, message, submit } = useTaskSave()
+  const { selected } = useBuyerCategories()
   const dialog = useRef<HTMLDialogElement>(null)
-  const [task, setTask] = useState<TaskDetails>()
+  const [task, setTask] = useState<TaskDetails | OpenTask>()
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
@@ -105,7 +129,9 @@ export function ViewTask({ taskId, onClose }: { taskId: string; onClose: () => v
   useEffect(() => {
     const controller = new AbortController()
     setError('')
-    getTask(taskId, controller.signal).then(details => {
+    setTask(undefined)
+    const request = openTask ? getOpenTask(taskId, selected, controller.signal) : getTask(taskId, controller.signal, selected)
+    request.then(details => {
       if (!controller.signal.aborted) setTask(details)
     }).catch(reason => {
       if (!controller.signal.aborted) {
@@ -113,14 +139,28 @@ export function ViewTask({ taskId, onClose }: { taskId: string; onClose: () => v
       }
     })
     return () => controller.abort()
-  }, [taskId, attempt])
+  }, [taskId, attempt, selected, openTask])
 
-  return <dialog className={styles.dialog} ref={dialog} onClose={onClose} aria-labelledby="task-title">
+  const edit = task && 'item' in task && task.item.status !== 'Pending' ? task : null
+  return <dialog onCancel={event => { if (saving) event.preventDefault() }} className={styles.dialog} ref={dialog} onClose={onClose} aria-labelledby="task-title">
     <header>
-      <h2 id="task-title">View Task</h2>
-      <button aria-label="Close View Task" onClick={() => dialog.current?.close()}>×</button>
+      <h2 id="task-title">{edit ? 'View / Edit Task' : 'View Task'}</h2>
+      <button disabled={saving} aria-label="Close View Task" onClick={() => dialog.current?.close()}>×</button>
     </header>
     {error ? <p role="alert">{error} <button onClick={() => setAttempt(attempt + 1)}>Retry</button></p>
+      : edit ? <form onSubmit={event => submit(event, [edit], () => {
+          refresh?.()
+          setAttempt(value => value + 1)
+        })}>
+          <Details task={edit} />
+          <footer className={styles.actions}>
+            <span role="status">{message}</span>
+            <button type="button" disabled={saving} onClick={onClose}>Close</button>
+            <button disabled={saving || !edit.officer_id || (!edit.revision_required && (!edit.item.action || !edit.available[edit.item.action]))}>
+              Save changes
+            </button>
+          </footer>
+        </form>
       : task ? <Details task={task} /> : <p role="status">Loading task…</p>}
   </dialog>
 }

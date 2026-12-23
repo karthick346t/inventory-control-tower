@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import RowMapping, Select
@@ -30,13 +30,15 @@ def development_user(session: Session, screen: str) -> tuple[str, str]:
     return user_id, role
 
 
-def scoped_query(session: Session, today: date, zone: ZoneInfo, task_id: str | None = None) -> Select:
+def scoped_query(session: Session, today: date, zone: ZoneInfo, task_id: str | None = None,
+                 categories: list[str] | None = None, cutoff: datetime | None = None) -> Select:
     user_id, role = development_user(session, "3")
-    return repository.visible_tasks(user_id, role, today, zone, task_id)
+    return repository.visible_tasks(user_id, role, today, zone, task_id, categories, cutoff if role == "Buyer" else None)
 
 
-def list_tasks(session: Session, filters: TaskFilters, today: date, zone: ZoneInfo) -> TaskPage:
-    query = scoped_query(session, today, zone)
+def list_tasks(session: Session, filters: TaskFilters, today: date, zone: ZoneInfo,
+               cutoff: datetime | None = None) -> TaskPage:
+    query = scoped_query(session, today, zone, categories=filters.categories, cutoff=cutoff)
     rows, total = repository.task_page(session, query, filters, today)
     options = session.scalars(repository.assigned_rscs(settings.dev_user_id))
     return TaskPage(
@@ -46,22 +48,28 @@ def list_tasks(session: Session, filters: TaskFilters, today: date, zone: ZoneIn
     )
 
 
-def attribution(row: RowMapping) -> str:
+def attribution(row: RowMapping, previous: RowMapping | None = None) -> str:
     if not row.executed_user_id:
         return "missing"
     buyer = row.role_name == "Buyer" and row.status in {"Assigned", "In Progress"}
+    assigned_comment = (
+        row.status == "Assigned" and previous is not None and previous.status == "Assigned"
+        and bool(row.comment) and row.officer_user_id == previous.officer_user_id
+        and row.due_date == previous.due_date and row.action_type == previous.action_type
+        and row.action_details == previous.action_details
+    )
     officer = (
         row.role_name in {"QC Officer", "IC Officer"}
         and row.executed_user_id == row.officer_user_id
-        and row.status in {"In Progress", "Completed"}
+        and (row.status in {"In Progress", "Completed"} or assigned_comment)
     )
     return "recorded" if buyer or officer else "invalid"
 
 
 def history_events(rows: list[RowMapping], zone: ZoneInfo) -> list[HistoryEvent]:
     events: list[HistoryEvent] = []
-    for row in rows:
-        author = attribution(row)
+    for index, row in enumerate(rows):
+        author = attribution(row, rows[index - 1] if index else None)
         event = HistoryEvent(
             updated_at=row.updated_at.astimezone(zone),
             status=row.status,
@@ -84,8 +92,9 @@ def history_events(rows: list[RowMapping], zone: ZoneInfo) -> list[HistoryEvent]
     return events[::-1]
 
 
-def view_task(session: Session, task_id: str, today: date, zone: ZoneInfo) -> TaskDetails | None:
-    query = scoped_query(session, today, zone, task_id)
+def view_task(session: Session, task_id: str, today: date, zone: ZoneInfo,
+              categories: list[str] | None = None, cutoff: datetime | None = None) -> TaskDetails | None:
+    query = scoped_query(session, today, zone, task_id, categories, cutoff)
     row = repository.task_detail(session, query)
     if row is None:
         return None

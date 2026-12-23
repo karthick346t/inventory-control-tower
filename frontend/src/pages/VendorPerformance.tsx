@@ -6,15 +6,20 @@ import type { VendorPage, VendorQuery } from '../types/vendorPerformance'
 import shared from './CompletedTasks.module.css'
 import styles from './VendorPerformance.module.css'
 
-const defaults: VendorQuery = { search: '', rscs: [], sortOrder: 'desc', page: 1 }
+const defaults: VendorQuery = { search: '', rscs: [], sortBy: 'performance_score', sortOrder: 'desc', page: 1 }
 const months = Array.from({ length: 12 }, (_, index) =>
   new Date(2000, index, 1).toLocaleString('en-US', { month: 'long' }))
 
-function Metric({ label, description }: { label: string; description: string }) {
-  return <th>{label} <span className={shared.info} tabIndex={0} aria-label={description}>
-    <Icon name="info" />
-  </span><span role="tooltip" className={shared.tooltip}>{description}</span></th>
-}
+const columns = [
+  ['vendor_id', 'Vendor ID'],
+  ['vendor_name', 'Vendor name'],
+  ['total_po', 'Total POs', 'Sum of PO counts across matching snapshots.'],
+  ['on_time_delivery_pct', 'On-time delivery %', 'Average on-time delivery percentage across matching snapshots.'],
+  ['dump_pct', 'Dump %', 'Average reported percentage of cases dumped.'],
+  ['donate_pct', 'Donate %', 'Average reported percentage of cases donated.'],
+  ['vendor_return_pct', 'Vendor return %', 'Average reported percentage of cases returned to the vendor.'],
+  ['performance_score', 'Performance score', 'Average of on-time delivery and the complements of the return, dump and donation rates.'],
+] as const
 
 export function VendorPerformance() {
   const [query, setQuery] = useState(defaults)
@@ -61,12 +66,6 @@ export function VendorPerformance() {
   return <Workspace vendor today={today}>
     <h1 className={shared.title}>Vendor Performance</h1>
     <div className={shared.filters + ' ' + styles.filters} role="group" aria-label="Vendor filters">
-      <label>Vendor
-        <input type="search" placeholder="Search vendor name or ID" value={search} maxLength={200}
-          onChange={event => setSearch(event.target.value)} />
-      </label>
-      <MultiSelect label="RSC" options={data?.rsc_options ?? []} selected={query.rscs}
-        onChange={rscs => filter({ rscs })} />
       <label>Year
         <span className={styles.period}>
           <select value={year ?? ''} onChange={e => filter({ year: Number(e.target.value) })}>
@@ -83,38 +82,44 @@ export function VendorPerformance() {
           <Icon name="calendar" />
         </span>
       </label>
+      <MultiSelect label="RSC" options={data?.rsc_options ?? []} selected={query.rscs}
+        onChange={rscs => filter({ rscs })} />
+      <label>Sort by
+        <span className={styles.period + ' ' + styles.sortField}>
+          <select aria-label="Sort vendors by" value={query.sortBy}
+            onChange={event => filter({ sortBy: event.target.value as VendorQuery['sortBy'] })}>
+            {columns.filter(([key]) => key !== 'vendor_id' && key !== 'vendor_name').map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
+        </span>
+      </label>
+      <button className={styles.direction} aria-label={'Sort ' + (ascending ? 'descending' : 'ascending')}
+        onClick={() => filter({ sortOrder: ascending ? 'desc' : 'asc' })}>
+        <Icon name={query.sortOrder} />
+      </button>
+      <label>Vendor Search
+        <input type="search" placeholder="Search vendor name or ID" value={search} maxLength={200}
+          onChange={event => setSearch(event.target.value)} />
+      </label>
       <button onClick={() => { setSearch(''); setQuery({ ...defaults }) }}>Clear all filters</button>
     </div>
     {error ? <p role="alert" className={shared.message}>{error} <button onClick={() => filter({})}>Retry</button></p>
-      : loading || !data ? <p role="status" className={shared.message}>Loading vendor performance…</p>
-      : !data.records.length ? <p role="status" className={shared.message}>No vendors match your filters.</p>
-      : <section className={shared.results} aria-label="Vendor results">
+      : !data ? <p role="status" className={shared.message}>Loading vendor performance…</p>
+      : <section aria-busy={loading} className={shared.results} aria-label="Vendor results">
         <div className={shared.scroll + ' ' + styles.table} tabIndex={0}>
           <table aria-label="Vendor performance for the selected RSCs and period">
             <thead><tr>
-              <th>Vendor ID</th><th>Vendor name</th>
-              <Metric label="Total POs" description="Sum of PO counts across matching snapshots." />
-              <Metric label="On-time delivery %" description="Average on-time delivery percentage across matching snapshots." />
-              <Metric label="Dump %" description="Average reported percentage of cases dumped." />
-              <Metric label="Donate %" description="Average reported percentage of cases donated." />
-              <Metric label="Vendor return %" description="Average reported percentage of cases returned to the vendor." />
-              <th aria-sort={ascending ? 'ascending' : 'descending'}>
-                <div className={shared.sort}>
-                  Performance score
-                  <span className={shared.info} tabIndex={0} aria-describedby="score-help">
-                    <Icon name="info" />
-                  </span>
-                  <span id="score-help" role="tooltip" className={shared.tooltip}>
-                    Average of on-time delivery and the complements of the return, dump and donation rates.
-                  </span>
-                  <button aria-label={'Sort Performance Score ' + (ascending ? 'descending' : 'ascending')}
-                    onClick={() => filter({ sortOrder: ascending ? 'desc' : 'asc' })}>
-                    <Icon name={query.sortOrder} />
-                  </button>
-                </div>
-              </th>
+              {columns.map(([key, label, description]) =>
+                <th key={key} tabIndex={description ? 0 : undefined}
+                  aria-describedby={description ? key + '-help' : undefined}
+                  aria-sort={query.sortBy === key ? (ascending ? 'ascending' : 'descending') : undefined}>
+                  {label}
+                  {description && <span id={key + '-help'} role="tooltip" className={shared.tooltip}>
+                    {description}
+                  </span>}
+                </th>)}
             </tr></thead>
             <tbody>
+              {!data.records.length && <tr><td colSpan={8} role="status">No vendors match your filters.</td></tr>}
               {data.records.map(row => <tr key={row.vendor_id}>
                 <td>{row.vendor_id}</td>
                 <td><b>{row.vendor_name}</b></td>
@@ -132,7 +137,7 @@ export function VendorPerformance() {
             </tbody>
           </table>
         </div>
-        <Pagination data={data} onPage={page => filter({ page })} />
+        {data.records.length > 0 && <Pagination data={data} onPage={page => filter({ page })} />}
       </section>}
   </Workspace>
 }

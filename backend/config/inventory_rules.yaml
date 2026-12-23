@@ -1,10 +1,27 @@
-version: 3
+version: 4
 business_clock:
   local_timezone: Asia/Kolkata
   production_timezone_source: rsc
 task:
   create_on_entry: Medium
+  exposure_days: 7
+  markdown_min: 1
+  markdown_max: 99
   buyer_action_alerts: [Medium, High]
+  due_dates:
+    Vendor Return: &stop_sell_due
+      anchor: stop_sell_date
+      suggestion_days: -2
+      latest_days: 0
+    Markdown: *stop_sell_due
+    Donate:
+      anchor: code_date
+      suggestion_days: -3
+      latest_days: -1
+    Dump:
+      anchor: today
+      suggestion_days: 1
+      latest_days: 4
   action_revision:
     from_statuses: [Assigned, In Progress]
     only_when_date_window_invalidates_action: true
@@ -17,6 +34,12 @@ delivery:
   on_time_score: 100
   penalty_per_late_day: 5
   minimum_score: 0
+vendor_performance:
+  weights:
+    on_time: 1
+    vendor_return: 1
+    donate: 1
+    dump: 1
 recovery:
   recognize_on: Completed
   compare_date: completion_date

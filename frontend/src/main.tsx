@@ -1,3 +1,5 @@
+import { BuyerCategories, useBuyerCategories } from './context/BuyerCategories'
+import { BuyerInventory } from './pages/BuyerInventory'
 import { useSyncExternalStore } from 'react'
 import { Leadership } from './pages/Leadership'
 import { VendorPerformance } from './pages/VendorPerformance'
@@ -14,10 +16,15 @@ function subscribe(onChange: () => void) {
 
 function App() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash)
+  const { ready, buyer } = useBuyerCategories()
+  if (!hash && !ready) return null
+  if (hash === '#aged-inventory' || hash === '#inventory-action' || (!hash && buyer)) {
+    return <BuyerInventory actionTab={hash === '#inventory-action'} />
+  }
   if (hash === '#leadership' || hash === '#rsc-performance') {
     return <Leadership ranking={hash === '#rsc-performance'} />
   }
   return hash === '#vendor-performance' ? <VendorPerformance /> : <CompletedTasks />
 }
 
-createRoot(root).render(<App />)
+createRoot(root).render(<BuyerCategories><App /></BuyerCategories>)

@@ -1,4 +1,8 @@
 :root {
+  --heading: #283234;
+  --subheading: #465253;
+  --tooltip: #fafbf9;
+  --tooltip-shadow: 0 3px 12px #19292220;
   --background: #f2f6f4;
   --text: #192922;
   --secondary: #617469;
@@ -28,3 +32,6 @@ body, dialog { user-select: none; cursor: default; }
 input, textarea, [contenteditable="true"] { user-select: text; cursor: text; }
 input[type=checkbox], input[type=date], a[href] { cursor: pointer; }
 body:has(dialog[open]) { overflow: hidden; }
+
+h1, h2, h3 { color: var(--heading); }
+select:focus-visible, th:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }

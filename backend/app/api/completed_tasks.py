@@ -30,9 +30,10 @@ def list_tasks(
     session: Annotated[Session, Depends(task_session)],
 ) -> TaskPage:
     zone = request.app.state.business_timezone
-    today = datetime.now(zone).date()
+    now = datetime.now(zone)
+    today = now.date()
     response.headers["X-Business-Date"] = today.isoformat()
-    return completed_tasks.list_tasks(session, filters, today, zone)
+    return completed_tasks.list_tasks(session, filters, today, zone, now)
 
 
 @router.get("/{task_id}")
@@ -40,9 +41,11 @@ def view_task(
     request: Request,
     task_id: Annotated[str, Path(min_length=1, max_length=50)],
     session: Annotated[Session, Depends(task_session)],
+    categories: Annotated[list[str] | None, Query()] = None,
 ) -> TaskDetails:
     zone = request.app.state.business_timezone
-    details = completed_tasks.view_task(session, task_id, datetime.now(zone).date(), zone)
+    now = datetime.now(zone)
+    details = completed_tasks.view_task(session, task_id, now.date(), zone, categories, now)
     if details is None:
         raise HTTPException(404, "Task unavailable")
     return details

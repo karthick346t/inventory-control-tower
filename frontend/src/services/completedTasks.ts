@@ -16,6 +16,7 @@ export async function getTasks(query: TaskQuery, signal: AbortSignal) {
   if (query.from) params.set('from_date', query.from)
   if (query.to) params.set('to_date', query.to)
   if (query.search.trim()) params.set('article_search', query.search.trim())
+  for (const id of query.categories ?? []) params.append('categories', id)
   for (const rsc of query.rscs) params.append('rscs', rsc)
   for (const alert of query.alerts) params.append('alert_types', alert)
   for (const action of query.actions) params.append('action_types', action)
@@ -30,7 +31,9 @@ export async function getTasks(query: TaskQuery, signal: AbortSignal) {
   return { data, today }
 }
 
-export async function getTask(id: string, signal: AbortSignal): Promise<TaskDetails> {
-  const response = await request('/' + encodeURIComponent(id), signal)
+export async function getTask(id: string, signal: AbortSignal, categories: string[] = []): Promise<TaskDetails> {
+  const params = new URLSearchParams()
+  categories.forEach(id => params.append('categories', id))
+  const response = await request('/' + encodeURIComponent(id) + '?' + params, signal)
   return response.json()
 }

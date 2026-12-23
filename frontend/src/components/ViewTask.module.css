@@ -63,3 +63,22 @@
   .content dl { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .summary { display: grid; }
 }
+
+.review { width: 96vw; }
+.rows { overflow: auto; max-height: 62vh; }
+.rows table { width: 100%; border-spacing: 0; text-align: left; font-size: 13px; }
+.rows th, .rows td { padding: 9px; border-bottom: 1px solid var(--border); overflow-wrap: normal; }
+.rows th { position: sticky; top: 0; background: var(--background); text-transform: uppercase; font-size: 12px; }
+.rows td:last-child { min-width: 320px; }
+.fields { display: flex; flex-wrap: wrap; gap: 9px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.fields label { display: grid; align-content: start; gap: 5px; font-size: 13px; color: var(--subheading); }
+.fields label:last-child { flex: 1; min-width: 150px; }
+.fields strong { width: 100%; color: var(--red); }
+.fields :is(input,select,textarea) { font: inherit; color: var(--text); background: white; border: 1px solid var(--border); border-radius: var(--radius); padding: 7px; }
+.fields textarea { resize: vertical; width: 100%; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: var(--background); padding: 14px 20px; }
+.actions span { flex: 1; }
+.actions strong { color: var(--green); }
+.actions button { padding: 9px 18px; background: white; border: 1px solid var(--border); border-radius: var(--radius); font-weight: 600; }
+.actions button:last-child { background: var(--green); color: white; }
+.actions button:disabled { opacity: .55; cursor: default; }

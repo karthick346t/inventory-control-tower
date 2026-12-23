@@ -17,6 +17,7 @@ Alert = Literal["High", "Medium"]
 class TaskFilters(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+    categories: list[str] = Field(default_factory=list)
     from_date: date | None = None
     to_date: date | None = None
     rscs: list[Annotated[str, Field(min_length=1, max_length=50)]] = Field(default_factory=list)

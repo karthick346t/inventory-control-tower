@@ -1,11 +1,13 @@
 from calendar import monthrange
 from datetime import date
 
-from sqlalchemy import Select, extract, func, or_, select
+from sqlalchemy import Select, extract, func, select
 from sqlalchemy.orm import Session
 
 from app.models import Vendor, VendorPerformance
 from app.repositories.reporting import snapshot_rank
+from app.repositories.search import search_priority
+from app.rules.vendor_performance import performance_score
 from app.schemas.vendor_performance import VendorFilters, VendorPage, VendorSummary
 
 
@@ -32,12 +34,6 @@ def vendor_page(
     ))
     if filters.rscs:
         query = query.where(report.rsc_number.in_(filters.rscs))
-    if filters.vendor_search:
-        query = query.where(or_(
-            report.vendor_id.icontains(filters.vendor_search, autoescape=True),
-            Vendor.vendor_name.icontains(filters.vendor_search, autoescape=True),
-        ))
-
     # The query already covers one calendar month. Each RSC may report on a different day.
     ranked = query.add_columns(
         report.total_po, report.on_time_delivery_pct, report.dump_pct,
@@ -60,14 +56,20 @@ def vendor_page(
         .subquery()
     )
     metrics = grouped.c
-    score = (
-        (metrics.on_time_delivery_pct + (100 - metrics.vendor_return_pct)
-         + (100 - metrics.dump_pct) + (100 - metrics.donate_pct)) / 4
+    score = performance_score(
+        metrics.on_time_delivery_pct, metrics.vendor_return_pct, metrics.donate_pct, metrics.dump_pct,
     ).label("performance_score")
-    total = session.scalar(select(func.count()).select_from(grouped))
-    score_order = score.asc() if filters.sort_order == "asc" else score.desc()
-    page = select(grouped, score).order_by(
-        score_order, metrics.vendor_id
+    page = select(grouped, score)
+    relevance = []
+    if filters.vendor_search:
+        priority = search_priority(session, query, filters.vendor_search, metrics.vendor_id)
+        page = page.where(priority.is_not(None))
+        relevance.append(priority)
+    total = session.scalar(select(func.count()).select_from(page.subquery()))
+    column = score if filters.sort_by == "performance_score" else metrics[filters.sort_by]
+    order = column.asc() if filters.sort_order == "asc" else column.desc()
+    page = page.order_by(
+        *relevance, order, metrics.vendor_id
     ).offset((filters.page - 1) * filters.page_size).limit(filters.page_size)
     return VendorPage(
         records=[VendorSummary.model_validate(row) for row in session.execute(page).mappings()],

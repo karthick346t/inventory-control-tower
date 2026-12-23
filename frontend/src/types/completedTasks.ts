@@ -5,6 +5,7 @@ export type Action = typeof actions[number]
 type Money = string | null
 
 export interface TaskQuery {
+  categories?: string[]
   from: string
   to: string
   rscs: string[]
