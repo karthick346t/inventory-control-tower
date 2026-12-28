@@ -17,6 +17,14 @@
 .status[data-status="In Progress"] { color: var(--purple); }
 .scroll input:disabled { cursor: default; }
 .scroll p { text-align: center; padding: 30px; }
-.footer { display: flex; gap: 10px; align-items: center; background: white; padding-left: 12px; font-size: 13px; flex-wrap: wrap; }
-.footer > button { padding: 6px 10px; color: var(--secondary); border: 1px solid var(--border); border-radius: var(--radius); }
-.footer nav { flex: 1; flex-wrap: wrap; min-width: min(340px,100%); }
+.footer { display: flex; justify-content: flex-end; background: white; }
+.footer nav { flex: 1; flex-wrap: wrap; }
+.footer .take { width: auto; padding: 3px 17px; font-size: 14px; font-weight: 600; background: var(--green); color: white; border-radius: var(--radius); }
+.footer .take:disabled { opacity: 1; color: var(--secondary); background: var(--background); cursor: default; }
+
+.overdue { color: var(--red); }
+.today { color: var(--amber); }
+
+.scroll .officer :is(th,td) { padding-inline: 5px; }
+.scroll .officer th { font-size: 11px; }
+.scroll .officer th button { padding-inline: 1px; }

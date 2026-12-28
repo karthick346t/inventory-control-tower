@@ -16,8 +16,6 @@ router = APIRouter(prefix="/completed-tasks", tags=["Completed Tasks"])
 def task_session(session: Annotated[Session, Depends(get_ict_session)]) -> Iterator[Session]:
     try:
         yield session
-    except completed_tasks.AccessDenied:
-        raise HTTPException(403, "Completed Tasks access unavailable") from None
     except SQLAlchemyError:
         raise HTTPException(503, "Completed Tasks temporarily unavailable") from None
 

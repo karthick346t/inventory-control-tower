@@ -1,15 +1,14 @@
 import unittest
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
-from app.features.completed_tasks import AccessDenied, list_tasks, view_task
+from app.features.access import AccessDenied
+from app.features.completed_tasks import list_tasks, view_task
 from app.models import (
     Article, ICTUser, PurchaseOrder, ReallocationRequest, RoleScreen,
     TaskVersion, UserCategory, UserRSC, Vendor,
@@ -22,14 +21,12 @@ ZONE = ZoneInfo("Asia/Kolkata")
 
 class CompletedTasksTests(unittest.TestCase):
     def setUp(self) -> None:
-        identity = patch.multiple(settings, app_env="local", dev_user_id="buyer")
-        identity.start()
-        self.addCleanup(identity.stop)
 
         # Only the column layout is needed here. PostgreSQL checks use dialect-specific syntax.
         engine = create_engine("sqlite://")
         self.addCleanup(engine.dispose)
         self.session = Session(engine)
+        self.session.info["subject"] = "buyer"
         self.addCleanup(self.session.close)
         conn = self.session.connection()
         conn.exec_driver_sql("ATTACH DATABASE ':memory:' AS sobeys")
@@ -93,6 +90,18 @@ class CompletedTasksTests(unittest.TestCase):
         self.assertEqual(page.records[0].completed_date, TODAY - timedelta(days=2))
         self.assertEqual(page.records[0].value_recovered, Decimal("9.00"))
         self.assertIsNone(view_task(self.session, "c", TODAY, ZONE))
+
+    def test_future_versions_excluded_for_buyer_and_officers(self) -> None:
+        cutoff = datetime(2026, 12, 15, 15)
+        for officer in ("qc", "ic"):
+            self.version(officer, officer_user_id=officer)
+            self.version(officer, day=1, status="In Progress", officer_user_id=officer)
+            self.version("future-" + officer, day=1, officer_user_id=officer)
+        for user, total in (("buyer", 2), ("qc", 1), ("ic", 1)):
+            self.session.info["subject"] = user
+            page = list_tasks(self.session, TaskFilters(), TODAY, ZONE, cutoff)
+            self.assertEqual(page.total, total)
+            self.assertIsNone(view_task(self.session, "future-qc", TODAY, ZONE, cutoff=cutoff))
 
     def test_filters_and_calendar_boundaries(self) -> None:
         start = TODAY - timedelta(days=29)
@@ -172,27 +181,26 @@ class CompletedTasksTests(unittest.TestCase):
     def test_officer_rsc_options_do_not_expand_with_filters(self) -> None:
         self.version("a", rsc_number="west")
         for officer in ("qc", "ic"):
-            settings.dev_user_id = officer
+            self.session.info["subject"] = officer
             page = list_tasks(self.session, TaskFilters(rscs=["west"]), TODAY, ZONE)
             self.assertEqual(page.rsc_options, ["east"])
             self.assertEqual(page.total, 0)
 
-    def test_scope_and_local_only(self) -> None:
+    def test_scope_and_missing_identity(self) -> None:
         self.version("a")
         self.version("b", officer_user_id="ic")
         self.version("c", article_id="X")
         self.version("d", rsc_number="west")
         self.assertEqual(self.ids(), ["a", "b"])
-        settings.dev_user_id = "ic"
+        self.session.info["subject"] = "ic"
         self.assertEqual(self.ids(), ["b"])
         self.assertIsNone(view_task(self.session, "a", TODAY, ZONE))
-        settings.dev_user_id = "qc"
+        self.session.info["subject"] = "qc"
         self.assertEqual(self.ids(), ["a"])
-        settings.dev_user_id = "unknown"
+        self.session.info["subject"] = "unknown"
         with self.assertRaises(AccessDenied):
             self.ids()
-        settings.dev_user_id = "buyer"
-        settings.app_env = "production"
+        self.session.info.pop("subject")
         with self.assertRaises(AccessDenied):
             self.ids()
 

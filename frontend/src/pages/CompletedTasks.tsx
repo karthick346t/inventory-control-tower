@@ -1,6 +1,6 @@
 import { useBuyerCategories } from '../context/BuyerCategories'
 import { useEffect, useRef, useState } from 'react'
-import { Workspace, Icon } from '../components/Workspace'
+import { Icon } from '../components/Workspace'
 import { Alert, MultiSelect, Pagination } from '../components/TaskControls'
 import { ViewTask } from '../components/ViewTask'
 import { getTasks } from '../services/completedTasks'
@@ -12,8 +12,8 @@ const defaults: TaskQuery = {
   from: '', to: '', rscs: [], alerts: [], actions: [], search: '', sort: null, page: 1,
 }
 
-function DateField({ label, value, min, max, onChange }: {
-  label: string; value: string; min?: string; max?: string; onChange: (date: string) => void
+export function DateField({ label, value, min, max, onChange, emptyLabel }: {
+  label: string; value: string; emptyLabel?: string; min?: string; max?: string; onChange: (date: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   function openCalendar() {
@@ -26,7 +26,7 @@ function DateField({ label, value, min, max, onChange }: {
   return <div>
     <label htmlFor={label}>{label}</label>
     <div className={styles.date}>
-      <span aria-hidden="true">{dateLabel(value)}</span>
+      <span aria-hidden="true">{!value && emptyLabel ? emptyLabel : dateLabel(value)}</span>
       <input ref={input} id={label} type="date" value={value} min={min} max={max}
         onChange={event => onChange(event.target.value)} />
       <button aria-label={'Open ' + label + ' calendar'} onClick={openCalendar}>
@@ -90,7 +90,7 @@ export function CompletedTasks() {
   }
   const nextSort = query.sort === null ? 'asc' : query.sort === 'asc' ? 'desc' : null
   const direction = query.sort === 'asc' ? 'ascending' : query.sort === 'desc' ? 'descending' : 'none'
-  return <Workspace today={today}>
+  return <>
     <h1 className={styles.title}>Completed Tasks</h1>
     <div className={styles.filters} role="group" aria-label="Completed Tasks filters">
       <DateField label="From" value={from} max={to}
@@ -156,5 +156,5 @@ export function CompletedTasks() {
         {data.records.length > 0 && <Pagination data={data} onPage={page => filter({ page })} />}
       </section>}
     {taskId && <ViewTask taskId={taskId} onClose={() => setTaskId('')} />}
-  </Workspace>
+  </>
 }

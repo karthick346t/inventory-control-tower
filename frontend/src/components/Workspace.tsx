@@ -1,8 +1,12 @@
+import { useAuth } from '../context/AuthContext'
+import { navigation, route } from '../routes/screens'
+import { NotificationBell } from './Notifications'
+import { ProfileMenu } from './ProfileMenu'
 import { useBuyerCategories } from '../context/BuyerCategories'
 import { MultiSelect } from './TaskControls'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
-import logo from '../assets/sobeys.png'
+import logo from '../assets/sobeys-logo.png'
 import { dateLabel } from '../utils/format'
 import styles from './Workspace.module.css'
 
@@ -28,61 +32,65 @@ export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: num
   </svg>
 }
 
-function Sidebar({ vendor, leadership, aged }: { vendor: boolean; leadership: boolean; aged: boolean }) {
-  const { buyer } = useBuyerCategories()
+function Sidebar() {
+  const { user } = useAuth()
+  const active = route(user.screens, location.hash)
   return <aside className={styles.side} id="sidebar">
     <strong>Workspace</strong>
     <nav aria-label="Workspace">
-      {(!buyer || leadership) && <a href="#leadership" aria-current={leadership ? 'page' : undefined}>
-        <Icon name="chart" />Insights
-      </a>}
-      <a href="#aged-inventory" aria-current={aged ? 'page' : undefined}>
-        <Icon name="tasks" />Aged Inventory Tasks
-      </a>
-      <a href="#vendor-performance" aria-current={vendor ? 'page' : undefined}>
-        <Icon name="chart" />Vendor Performance
-      </a>
-      <a href="#completed-tasks" aria-current={!vendor && !leadership && !aged ? 'page' : undefined}>
-        <Icon name="clock" />Completed Tasks
-      </a>
+      {navigation(user.screens).map(item => <a key={item.id} href={item.hash}
+        aria-current={item === active ? 'page' : undefined}>
+        <Icon name={item.icon} />{item.title}
+      </a>)}
     </nav>
-    <div className={styles.profile}>
-      <span><Icon name="profile" size={21} /></span>
-      <div><b>Profile</b><small>User unavailable</small></div>
-    </div>
+    <ProfileMenu profile={user} />
   </aside>
+}
+
+export function Brand() {
+  return <>
+    <a href="#" aria-label="Sobeys home"><img src={logo} width="2310" height="578" alt="Sobeys" /></a>
+    <b>Inventory Control Tower</b>
+  </>
+}
+
+export function Bell() {
+  const { user } = useAuth()
+  if (!['Buyer', 'QC Officer', 'IC Officer'].includes(user.role)) return null
+  return <NotificationBell><Icon name="bell" size={22} /></NotificationBell>
 }
 
 interface WorkspaceProps {
   today: string
   children: ReactNode
-  aged?: boolean
+  landing?: boolean
   vendor?: boolean
   leadership?: boolean
   panel?: ReactNode
 }
 
-export function Workspace({ today, children, aged = false, vendor = false, leadership = false, panel }: WorkspaceProps) {
+export function Workspace({ today, children, landing = false, vendor = false, leadership = false, panel }: WorkspaceProps) {
   const [open, setOpen] = useState(() => window.innerWidth >= 1000)
-  const { buyer, options, selected, change } = useBuyerCategories()
+  const { buyer, officer, options, selected, change } = useBuyerCategories()
   const names = Object.values(options)
   return <div className={styles.workspace}>
     <header className={styles.header}>
-      <button aria-label="Toggle sidebar" aria-expanded={open} aria-controls="sidebar"
-        onClick={() => setOpen(!open)}><Icon name="menu" size={21} /></button>
-      <img src={logo} alt="Sobeys" />
-      <b>Inventory Control Tower</b>
+      {landing ? <div className={styles.menuSlot} aria-hidden="true" /> :
+        <button className={styles.menuSlot} aria-label="Toggle sidebar" aria-expanded={open} aria-controls="sidebar"
+          onClick={() => setOpen(!open)}><Icon name="menu" size={21} /></button>}
+      <Brand />
+      {officer && <span className={styles.officer}>{officer.rscs.join(', ')}</span>}
       {buyer && !leadership && !vendor && <div className={styles.category}>
         <MultiSelect label="Category" disabled={names.length <= 1}
-          allLabel={names.length ? 'All Categories' : 'No access'} options={names}
+          allLabel={names.length ? 'All' : 'No access'} options={names}
           selected={names.length === 1 ? names : selected.map(id => options[id])}
           onChange={values => change(Object.keys(options).filter(id => values.includes(options[id])))} />
       </div>}
       <time dateTime={today}>{dateLabel(today)}</time>
-      <button disabled aria-label="Notifications unavailable"><Icon name="bell" size={22} /></button>
+      <Bell />
     </header>
     <div className={styles.body}>
-      {open && <Sidebar aged={aged} vendor={vendor} leadership={leadership} />}
+      {!landing && open && <Sidebar />}
       <main className={panel ? styles.resizable : undefined}>{children}</main>
       {panel}
     </div>

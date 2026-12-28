@@ -1,3 +1,4 @@
+import { apiFetch } from './session'
 import type { VendorPage, VendorQuery } from '../types/vendorPerformance'
 
 export async function getVendors(query: VendorQuery, signal: AbortSignal, context: 'buyer' | 'leadership' = 'buyer') {
@@ -11,7 +12,7 @@ export async function getVendors(query: VendorQuery, signal: AbortSignal, contex
   params.set('sort_order', query.sortOrder)
 
   const path = context === 'leadership' ? '/api/v1/leadership/vendor-performance' : '/api/v1/vendor-performance'
-  const response = await fetch(path + '?' + params, { signal })
+  const response = await apiFetch(path + '?' + params, { signal })
   if (response.status === 403) throw new Error('Vendor Performance access denied.')
   if (!response.ok) throw new Error('Vendor Performance is temporarily unavailable.')
   const data: VendorPage = await response.json()

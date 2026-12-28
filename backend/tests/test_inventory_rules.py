@@ -64,7 +64,7 @@ class TaskRuleTests(unittest.TestCase):
         po.code_date = TODAY
         self.assertEqual(eligible_actions(po, "High", TODAY), ["Dump"])
         po.qty = 0
-        self.assertEqual(eligible_actions(po, "High", TODAY), [])
+        self.assertEqual(eligible_actions(po, "High", TODAY), ["Dump"])
 
     def test_valid_action_is_locked_but_due_dates_are_editable(self) -> None:
         current = task(action="Dump")

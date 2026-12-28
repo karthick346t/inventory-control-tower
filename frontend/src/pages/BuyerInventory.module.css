@@ -68,3 +68,5 @@
   .pair.pair, .dashboard section:has(.pieHeader) { grid-template-columns: minmax(0,1fr); }
   .pieHeader + :is(div,p) { max-width: 220px; margin: auto; }
 }
+
+.quick.officer { background: white; margin: 0; padding: 10px 12px; border-radius: var(--radius) var(--radius) 0 0; }

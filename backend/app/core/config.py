@@ -12,12 +12,20 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         str_strip_whitespace=True,
         hide_input_in_errors=True,
+        extra="ignore",
     )
 
     app_name: str = Field(min_length=1)
     app_version: str = Field(min_length=1)
     app_env: str = Field(min_length=1)
-    dev_user_id: str = ""
+    jwt_secret: SecretStr = Field(default=SecretStr(""), repr=False)
+    jwt_issuer: str = Field(default="ict-api", min_length=1)
+    jwt_audience: str = Field(default="ict-web", min_length=1)
+    access_minutes: int = Field(default=30, ge=1, le=30)
+    session_hours: int = Field(default=8, ge=1, le=8)
+    cookie_secure: bool = False
+    login_attempts: int = Field(default=10, ge=1, le=1000)
+    login_window_seconds: int = Field(default=60, ge=1, le=3600)
     debug: bool = False
     api_prefix: str = Field(pattern=r"^(/[a-zA-Z0-9_-]+)+$")
 

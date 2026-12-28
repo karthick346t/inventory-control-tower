@@ -1,13 +1,11 @@
 import unittest
 from datetime import date
-from unittest.mock import patch
 
 from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
-from app.features.completed_tasks import AccessDenied
+from app.features.access import AccessDenied
 from app.features.leadership import vendors
 from app.features.vendor_performance import list_vendors
 from app.models import ICTUser, RoleScreen, UserRSC, Vendor, VendorPerformance
@@ -16,12 +14,10 @@ from app.schemas.vendor_performance import VendorFilters, VendorPage
 
 class VendorTests(unittest.TestCase):
     def setUp(self) -> None:
-        identity = patch.multiple(settings, app_env="local", dev_user_id="buyer")
-        identity.start()
-        self.addCleanup(identity.stop)
         engine = create_engine("sqlite://")
         self.addCleanup(engine.dispose)
         self.session = Session(engine)
+        self.session.info["subject"] = "buyer"
         self.addCleanup(self.session.close)
         connection = self.session.connection()
         connection.exec_driver_sql("ATTACH DATABASE ':memory:' AS sobeys")
@@ -105,7 +101,8 @@ class VendorTests(unittest.TestCase):
         with self.assertRaises(AccessDenied):
             vendors(self.session, VendorFilters(), today)
         self.session.add(ICTUser(user_id="director", role_id=103))
-        settings.dev_user_id = "director"
+        self.session.add(RoleScreen(role_id=103, screen_no="5", role_name="Leadership"))
+        self.session.info["subject"] = "director"
         with self.assertRaises(AccessDenied):
             self.query()
         network = vendors(self.session, VendorFilters(), today)
@@ -168,17 +165,16 @@ class VendorTests(unittest.TestCase):
         ])
         self.assertEqual({row.vendor_id for row in self.query().records}, {"V1", "V2"})
 
-    def test_access_requires_local_buyer_with_screen_permission(self) -> None:
+    def test_access_requires_buyer_with_screen_permission(self) -> None:
         self.session.add_all([
             RoleScreen(role_id=101, screen_no="2", role_name="QC Officer"),
             ICTUser(user_id="officer", role_id=101),
             ICTUser(user_id="no_screen", role_id=102),
         ])
         for user in ("officer", "no_screen", "unknown"):
-            settings.dev_user_id = user
+            self.session.info["subject"] = user
             with self.assertRaises(AccessDenied):
                 self.query()
-        settings.dev_user_id = "buyer"
-        settings.app_env = "production"
+        self.session.info.pop("subject")
         with self.assertRaises(AccessDenied):
             self.query()

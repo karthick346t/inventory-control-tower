@@ -22,10 +22,11 @@ class Scope(BaseModel):
 
 
 class WorklistFilters(Scope):
+    task_id: str | None = Field(None, min_length=1, max_length=50)
     alerts: list[Alert] = Field(default_factory=list)
     actions: list[Action] = Field(default_factory=list)
     statuses: list[Status] = Field(default_factory=list)
-    deadline: Deadline | None = None
+    deadline: Deadline | Literal["both"] | None = None
     min_cost: Decimal | None = Field(None, ge=0)
     max_cost: Decimal | None = Field(None, ge=0)
     search: str | None = Field(None, min_length=1, max_length=500)

@@ -9,12 +9,13 @@ export interface Scope {
   rscs: string[]
 }
 export interface WorkFilters extends Scope {
+  taskId?: string
   alerts: AlertType[]
   actions: Action[]
   statuses: Status[]
   minCost: string
   maxCost: string
-  deadline?: Deadline
+  deadline?: Deadline | 'both'
   search: string
   page: number
 }
@@ -83,6 +84,31 @@ export interface TaskChange {
   status: Status
   action: Action
   due_date: string
-  markdown_percentage: number | null
+  markdown_percentage?: number | null
+  comment: string
+}
+
+export interface OfficerScope {
+  categories: Record<string, string>
+  rscs: string[]
+}
+
+export interface OfficerPage extends Pick<Worklist, 'records' | 'vendors' | 'total' | 'page' | 'page_size'> {
+  eligible: Record<string, Exclude<Status, 'Pending'>>
+  deadlines: Record<string, Deadline | null>
+}
+
+export interface ExecutionItem {
+  item: WorkItem
+  updated_at: string
+  location: string
+  eligible: boolean
+}
+
+export interface OfficerChange {
+  task_id: string
+  updated_at: string
+  status: Status
+  target: 'In Progress' | 'Completed'
   comment: string
 }

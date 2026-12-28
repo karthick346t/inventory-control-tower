@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import ColumnElement
 
 from app.core.inventory_config import InventoryConfig, ScoreWeights, inventory_rules
-from app.models import PurchaseOrder, TaskVersion
+from app.models import PurchaseOrder, TaskVersion, VendorPerformance
 
 
 def performance_score[Metric: (Decimal, ColumnElement)](
@@ -47,6 +47,7 @@ class VendorMetrics:
 def monthly_performance(
     lines: Iterable[PurchaseOrder], completions: Iterable[TaskVersion], through: date,
     rules: InventoryConfig = inventory_rules,
+    *, baselines: Mapping[tuple[str, str], VendorPerformance] | None = None,
 ) -> dict[tuple[str, str], VendorMetrics]:
     """Group receipts and actual completion events by vendor and RSC for one month to date.
 
@@ -54,13 +55,18 @@ def monthly_performance(
     Supply one completion transition per task, excluding subsequent history edits.
     """
     start = through.replace(day=1)
+    previous = baselines or {}
     zone = ZoneInfo(rules.business_clock.local_timezone)
     orders = {po.rsc_number_article_id__po_id: po for po in lines}
     deliveries: dict[tuple[str, str], list[Decimal]] = defaultdict(list)
     tasks: dict[tuple[str, str], list[tuple[str, Decimal]]] = defaultdict(list)
     for po in orders.values():
+        key = po.vendor_id, po.rsc_number
+        baseline = previous.get(key)
+        if baseline and po.po_date_received and po.po_date_received <= baseline.date:
+            continue
         if po.po_date_received and start <= po.po_date_received <= through:
-            deliveries[po.vendor_id, po.rsc_number].append(
+            deliveries[key].append(
                 delivery_score(po.po_scheduled_date, po.po_date_received, rules)
             )
 
@@ -75,6 +81,8 @@ def monthly_performance(
         if task.task_id in seen:
             raise ValueError("Expected one completion event per task")
         seen.add(task.task_id)
+        if task.qty == 0:
+            continue
         po = orders.get(task.rsc_number_article_id__po_id)
         if po is None or po.qty_received is None or po.qty_received <= 0:
             raise ValueError("Missing matching receipt or positive received quantity")
@@ -87,7 +95,15 @@ def monthly_performance(
     for key in deliveries.keys() | tasks.keys():
         scores = deliveries[key]
         observations = tasks[key]
-        on_time = sum(scores, Decimal(0)) / len(scores) if scores else None
+        baseline = previous.get(key)
+        prior_count = baseline.total_po if baseline else 0
+        received_lines = prior_count + len(scores)
+        # Prior score sums are unavailable, so seed with the stored integer mean.
+        prior_points = prior_count * baseline.on_time_delivery_pct if baseline else 0
+        if scores:
+            on_time = (prior_points + sum(scores, Decimal(0))) / received_lines
+        else:
+            on_time = Decimal(baseline.on_time_delivery_pct) if baseline else None
 
         def action_mean(action: str) -> Decimal | None:
             if not observations:
@@ -102,6 +118,6 @@ def monthly_performance(
         if on_time is not None and returned is not None and donated is not None and dumped is not None:
             score = performance_score(on_time, returned, donated, dumped, rules.vendor_performance.weights)
         results[key] = VendorMetrics(
-            len(scores), len(observations), on_time, returned, donated, dumped, score,
+            received_lines, len(observations), on_time, returned, donated, dumped, score,
         )
     return results

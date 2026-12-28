@@ -5,7 +5,7 @@ from sqlalchemy import ColumnElement, Numeric, case
 
 from app.core.inventory_config import InventoryConfig, inventory_rules
 from app.models import PurchaseOrder, TaskVersion
-from app.rules.tasks import eligible_actions
+from app.rules.tasks import eligible_actions, remaining_cost
 
 
 def markdown_recovery[Amount: (Decimal, ColumnElement)](
@@ -25,7 +25,11 @@ def completion_outcome(
         raise ValueError("Mismatched PO line")
     if task.action_type not in eligible_actions(po, task.alert_type, today, rules):
         raise ValueError("Action has expired or is ineligible")
-    cost = po.inventory_cost
+    return action_outcome(task, remaining_cost(po))
+
+
+def action_outcome(task: TaskVersion, cost: Decimal) -> tuple[Decimal, Decimal]:
+    """Split an eligible action's cost before monetary rounding."""
     if task.action_type == "Vendor Return":
         recovered = cost
     elif task.action_type == "Markdown":

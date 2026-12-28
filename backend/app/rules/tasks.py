@@ -1,9 +1,11 @@
 from dataclasses import dataclass
+from decimal import Decimal
 from datetime import date, datetime, timedelta
 
 from app.core.inventory_config import Action, ActionWindow, InventoryConfig, inventory_rules
 from app.models import PurchaseOrder, TaskVersion
 from app.schemas.buyer import TaskChange
+from app.schemas.officer import OfficerChange
 
 
 @dataclass(frozen=True)
@@ -44,10 +46,14 @@ def actions_in_window(po: PurchaseOrder, today: date, rules: InventoryConfig) ->
     return window.allowed if window else []
 
 
+def remaining_cost(po: PurchaseOrder) -> Decimal:
+    return po.inventory_cost if po.qty else Decimal(0)
+
+
 def eligible_actions(
     po: PurchaseOrder, alert: str, today: date, rules: InventoryConfig = inventory_rules,
 ) -> list[Action]:
-    if alert not in rules.task.buyer_action_alerts or po.qty is None or po.qty <= 0:
+    if alert not in rules.task.buyer_action_alerts or po.qty is None or po.qty < 0:
         return []
     return [
         action for action in actions_in_window(po, today, rules)
@@ -103,6 +109,7 @@ def edited_version(
     values = {column.name: getattr(current, column.name) for column in TaskVersion.__table__.columns}
     values.update(
         updated_at=updated_at, executed_user_id=actor_id, comment=comment,
+        qty=po.qty, inventory_cost=remaining_cost(po),
         action_type=action, due_date=due_date or current.due_date,
     )
     if replacement is not None:
@@ -112,6 +119,7 @@ def edited_version(
 
 def buyer_version(
     current: TaskVersion, po: PurchaseOrder, change: TaskChange, actor: str, now: datetime, alert: str,
+    owner: str,
 ) -> TaskVersion:
     """Validate a Buyer confirmation against locked inventory and build an append-only event."""
     today = now.date()
@@ -134,10 +142,10 @@ def buyer_version(
             raise ValueError("Due date outside the allowed range")
         return TaskVersion(
             task_id=current.task_id, updated_at=now, status="Assigned", executed_user_id=actor,
-            buyer_user_id=actor, officer_user_id=current.officer_user_id,
+            buyer_user_id=owner, officer_user_id=current.officer_user_id,
             rsc_number_article_id__po_id=po.rsc_number_article_id__po_id,
             article_id=po.article_id, rsc_number=po.rsc_number, po_id=po.po_id,
-            qty=po.qty, inventory_cost=po.inventory_cost, alert_type=alert, action_type=change.action,
+            qty=po.qty, inventory_cost=remaining_cost(po), alert_type=alert, action_type=change.action,
             action_details=change.markdown_percentage, due_date=change.due_date, comment=change.comment,
         )
 
@@ -149,5 +157,29 @@ def buyer_version(
         due_date=change.due_date if replacement or change.due_date != current.due_date else None,
         replacement=replacement, comment=change.comment,
     )
+    version.buyer_user_id = owner
     version.alert_type = alert
     return version
+
+
+def officer_version(
+    current: TaskVersion, po: PurchaseOrder, change: OfficerChange, officer: str, role: str, now: datetime,
+    owner: str,
+) -> TaskVersion:
+    if current.status == "In Progress" and not change.comment:
+        raise ValueError("A comment is required for an In Progress task.")
+    if current.status == change.target:
+        version = edited_version(
+            current, po, actor_id=officer, role=role,
+            today=now.date(), updated_at=now, comment=change.comment,
+        )
+        version.buyer_user_id = owner
+        return version
+    if current.status == "Assigned" and change.target != "In Progress":
+        raise ValueError("Start the task before completing it.")
+    if current.status == "Assigned" and current.action_type not in eligible_actions(po, current.alert_type, now.date()):
+        raise ValueError("Action unavailable. Ask the Buyer to revise it.")
+    values = {col.name: getattr(current, col.name) for col in TaskVersion.__table__.columns}
+    values.update(buyer_user_id=owner, status=change.target, updated_at=now, executed_user_id=officer, comment=change.comment)
+    values.update(qty=po.qty, inventory_cost=remaining_cost(po))
+    return TaskVersion(**values)

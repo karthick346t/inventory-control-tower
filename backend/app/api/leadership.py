@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_ict_session
 from app.features import leadership
-from app.features.completed_tasks import AccessDenied
 from app.schemas.leadership import FilterOptions, Insights, LeadershipFilters, RankingFilters, RSCPerformance
 from app.schemas.vendor_performance import VendorFilters, VendorPage
 
@@ -18,8 +17,6 @@ router = APIRouter(prefix="/leadership", tags=["Leadership"])
 def reporting_session(session: Annotated[Session, Depends(get_ict_session)]) -> Iterator[Session]:
     try:
         yield session
-    except AccessDenied:
-        raise HTTPException(403, "Leadership access denied") from None
     except SQLAlchemyError:
         raise HTTPException(503, "Leadership temporarily unavailable") from None
 

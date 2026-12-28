@@ -1,3 +1,4 @@
+import { apiFetch } from './session'
 import type { FilterOptions, Insights, Performance, Ranking, Scope } from '../types/leadership'
 
 async function report<T>(path: string, scope: Scope, signal: AbortSignal, order?: Ranking) {
@@ -11,7 +12,7 @@ async function report<T>(path: string, scope: Scope, signal: AbortSignal, order?
     params.set('ranking', order.ranking)
     params.set('count', String(order.count))
   }
-  const response = await fetch('/api/v1/leadership/' + path + '?' + params, { signal })
+  const response = await apiFetch('/api/v1/leadership/' + path + '?' + params, { signal })
   if (response.status === 403) throw new Error('Leadership requires a director development account.')
   if (!response.ok) throw new Error('Leadership reporting is temporarily unavailable.')
   const data: T = await response.json()

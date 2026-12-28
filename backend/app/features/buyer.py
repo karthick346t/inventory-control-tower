@@ -4,10 +4,15 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.features.completed_tasks import AccessDenied, development_user, history_events
-from app.models import PurchaseOrder, TaskVersion
-from app.repositories import buyer, completed_tasks
-from app.rules.buyer import alert_type, deadline, matches, projected_loss, recommendation, search_items, work_item
+from app.features.access import AccessDenied, buyer_id
+from app.features.completed_tasks import history_events
+from app.models import Article, PurchaseOrder, TaskVersion
+from app.features.notifications import task_update
+from app.repositories import buyer, completed_tasks, generation
+from app.repositories.access import assigned_rscs
+from app.rules.buyer import (
+    alert_type, deadline, matches, matches_deadline, projected_loss, recommendation, search_items, work_item, worklist_order,
+)
 from app.rules.leadership import percentage
 from app.core.inventory_config import inventory_rules
 from app.rules.tasks import actions_in_window, buyer_version, due_dates
@@ -19,13 +24,6 @@ from app.schemas.completed_tasks import FreshnessTimeline, LocationAndVendor, Pr
 from app.schemas.leadership import Severity
 
 
-def buyer_id(session: Session) -> str:
-    user_id, role = development_user(session, "1")
-    if role != "Buyer":
-        raise AccessDenied
-    return user_id
-
-
 def categories(session: Session, now: datetime) -> dict[str, str]:
     return buyer.categories(session, buyer_id(session), now.date())
 
@@ -33,7 +31,7 @@ def categories(session: Session, now: datetime) -> dict[str, str]:
 def insights(session: Session, now: datetime, filters: Scope) -> BuyerInsights:
     user = buyer_id(session)
     today = now.date()
-    rscs = sorted(session.scalars(completed_tasks.assigned_rscs(user)))
+    rscs = sorted(session.scalars(assigned_rscs(user)))
     groups = {rsc: Distribution(rsc=rsc) for rsc in rscs}
     values = dict.fromkeys(("Low", "Medium", "High"), Decimal(0))
     inventory = Decimal(0)
@@ -57,7 +55,7 @@ def insights(session: Session, now: datetime, filters: Scope) -> BuyerInsights:
     return BuyerInsights(
         inventory=inventory, at_risk=sum((g.risk for g in groups.values()), Decimal(0)),
         distribution=list(groups.values()), rscs=rscs,
-        vendors=buyer.vendor_options(session, user, today, filters),
+        vendors=buyer.vendor_options(session),
         severity=[Severity(severity=name, value=value, percentage=percentage(value, pie_total))
                   for name, value in values.items()],
     )
@@ -67,22 +65,24 @@ def worklist(session: Session, now: datetime, filters: WorklistFilters) -> Workl
     user = buyer_id(session)
     today = now.date()
     items = []
-    for po, article, vendor, task in buyer.inventory(session, user, now, filters, require_task=True):
+    for po, article, vendor, task in buyer.inventory(session, user, now, filters, filters.task_id, require_task=True):
         item = work_item(po, article, vendor, task, today)
         if item and matches(item, filters, today):
             items.append(item)
     if filters.search:
         items = search_items(items, filters.search)
-    items.sort(key=lambda row: (row.alert != "High", -row.cost, row.freshness, row.task_id))
+    projected = projected_loss(items, today)
+    items = [item for item in items if matches_deadline(item, filters, today)]
+    items.sort(key=worklist_order)
     start = (filters.page - 1) * filters.page_size
     pending_ids = [item.task_id for item in items if item.status == "Pending"]
     return Worklist(
         records=items[start:start + filters.page_size], total=len(items), page=filters.page,
         page_size=filters.page_size, pending_ids=pending_ids, pending=len(pending_ids),
         critical=sum(item.alert == "High" for item in items),
-        at_risk=sum((item.cost for item in items), Decimal(0)), projected=projected_loss(items, today),
-        rscs=sorted(session.scalars(completed_tasks.assigned_rscs(user))),
-        vendors=buyer.vendor_options(session, user, today, filters),
+        at_risk=sum((item.cost for item in items), Decimal(0)), projected=projected,
+        rscs=sorted(session.scalars(assigned_rscs(user))),
+        vendors=buyer.vendor_options(session),
     )
 
 
@@ -95,6 +95,12 @@ def details(session: Session, now: datetime, task_id: str, selected: list[str]) 
     item = work_item(po, article, vendor, task, today)
     if not item:
         return None
+    return task_details(session, now, po, task, item)
+
+
+def task_details(session: Session, now: datetime, po: PurchaseOrder, task: TaskVersion, item: WorkItem) -> OpenTask:
+    task_id, today = task.task_id, now.date()
+    article, vendor = item.article_name, item.vendor_name
     history = completed_tasks.task_history(session, task_id, task.updated_at)
     return OpenTask(
         **review_item(session, po, task, item, today).model_dump(),
@@ -151,18 +157,31 @@ class TaskConflict(Exception):
     """The review no longer matches the current task or its routing."""
 
 
+def permanent_owner(
+    session: Session, routes: dict[tuple[str, str, str], set[str]], po: PurchaseOrder,
+) -> str:
+    article = session.get(Article, po.article_id)
+    owners = routes.get((article.category_id, po.rsc_number, "buyer")) if article else None
+    if not owners or len(owners) != 1:
+        reason = "missing" if not owners else "ambiguous"
+        raise TaskConflict(f"{po.rsc_number_article_id__po_id}: permanent Buyer is {reason}.")
+    return next(iter(owners))
+
+
 def save_changes(session: Session, batch: TaskChanges, clock: Callable[[], datetime]) -> None:
     with session.begin():
         user = buyer_id(session)
         buyer.lock_lines(session, user, clock().date(), [row.task_id for row in batch.changes])
         now = clock()
+        routes = generation.permanent_buyer_routes(session)
         versions: list[TaskVersion] = []
+        notices = []
         lines: set[str] = set()
         for change in batch.changes:
             row = next(buyer.inventory(session, user, now, Scope(), change.task_id), None)
             if not row:
                 raise AccessDenied
-            po, _, _, current = row
+            po, article, _, current = row
             key = po.rsc_number_article_id__po_id
             if (not current or current.updated_at != change.updated_at or current.status != change.status
                     or key in lines or buyer.has_later_version(session, change.task_id, current.updated_at)):
@@ -175,5 +194,10 @@ def save_changes(session: Session, batch: TaskChanges, clock: Callable[[], datet
             alert = alert_type(po, now.date())
             if alert not in inventory_rules.task.buyer_action_alerts:
                 raise TaskConflict("Inventory is no longer eligible.")
-            versions.append(buyer_version(current, po, change, user, now, alert))
+            owner = permanent_owner(session, routes, po)
+            version = buyer_version(current, po, change, user, now, alert, owner)
+            versions.append(version)
+            if notice := task_update(current, version, article, version.officer_user_id):
+                notices.append(notice)
         session.add_all(versions)
+        session.add_all(notices)

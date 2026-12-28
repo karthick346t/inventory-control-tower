@@ -1,8 +1,8 @@
+import { useNotificationTask } from '../context/NotificationNavigation'
 import { useEffect, useState } from 'react'
 import { InventoryTable } from '../components/InventoryTable'
 import { Heading, Severity, useChartTooltip } from '../components/LeadershipCharts'
-import { FilterDropdown, MultiSelect } from '../components/TaskControls'
-import { Workspace } from '../components/Workspace'
+import { DeadlineButtons, FilterDropdown, MultiSelect } from '../components/TaskControls'
 import { useBuyerCategories } from '../context/BuyerCategories'
 import { getBuyerInsights, getWorklist } from '../services/buyer'
 import { actions } from '../types/completedTasks'
@@ -20,10 +20,10 @@ const defaults: WorkFilters = {
 const statuses: Status[] = ['Pending', 'Assigned', 'In Progress']
 type Drill = Pick<WorkFilters, 'rscs' | 'vendors'> & Partial<Pick<WorkFilters, 'alerts' | 'deadline'>>
 
-function Vendors({ options, selected, change }: {
+export function Vendors({ options, selected, change }: {
   options: Record<string, string>; selected: string[]; change: (ids: string[]) => void
 }) {
-  const ids = Object.keys(options)
+  const ids = Object.keys(options).sort((a, b) => options[a].localeCompare(options[b]))
   const label = (id: string) => options[id] + ' · ' + id
   return <MultiSelect label="Vendor" options={ids.map(label)}
     selected={selected.filter(id => options[id]).map(label)}
@@ -87,7 +87,6 @@ export function BuyerInventory({ actionTab }: { actionTab: boolean }) {
   const [insights, setInsights] = useState<BuyerInsights>()
   const [list, setList] = useState<Worklist>()
   const [selection, setSelection] = useState<string[]>([])
-  const [today, setToday] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
   const [attempt, setAttempt] = useState(0)
@@ -112,6 +111,13 @@ export function BuyerInventory({ actionTab }: { actionTab: boolean }) {
   }, [cost, invalid, filters.minCost, filters.maxCost])
   const active = actionTab ? filters : overview
   const data = actionTab ? list : insights
+
+  const highlight = useNotificationTask(actionTab, filters, defaults, list?.records, next => {
+    setCost({ minCost: next.minCost, maxCost: next.maxCost })
+    setBadInput({ minCost: false, maxCost: false })
+    setSearch(next.search)
+    setFilters(next)
+  })
 
   function filter(changes: Partial<WorkFilters>) {
     setFilters(current => ({ ...current, page: 1, ...changes }))
@@ -149,9 +155,8 @@ export function BuyerInventory({ actionTab }: { actionTab: boolean }) {
     const { signal } = controller
     const request = actionTab ? getWorklist({ ...filters, categories }, signal)
       : getBuyerInsights({ ...overview, categories }, signal)
-    request.then(({ data: result, today }) => {
+    request.then(({ data: result }) => {
       if (signal.aborted) return
-      setToday(today)
       const vendors = active.vendors.filter(id => Object.hasOwn(result.vendors, id))
       if (vendors.length !== active.vendors.length) {
         if (actionTab) filter({ vendors })
@@ -179,7 +184,7 @@ export function BuyerInventory({ actionTab }: { actionTab: boolean }) {
 
   const vendorControl = <Vendors options={data?.vendors ?? {}} selected={active.vendors}
     change={vendors => actionTab ? filter({ vendors }) : setOverview({ ...overview, vendors })} />
-  return <Workspace aged today={today}>
+  return <>
     <h1 className={shared.title}>Aged Inventory and Actions</h1>
     <nav className={leadership.tabs + ' ' + styles.tabs} aria-label="Aged Inventory">
       <a href="#aged-inventory" aria-current={!actionTab ? 'page' : undefined}>Insights</a>
@@ -221,21 +226,17 @@ export function BuyerInventory({ actionTab }: { actionTab: boolean }) {
             <Metric title="High-risk Alerts" value={list.critical} tip="High-alert PO lines in this worklist." />
             <Metric title="Pending Actions" value={list.pending} tip="Pending tasks awaiting dispatch." />
             <Metric title="Value at Risk within 7 Days" value={money(list.projected)}
-              tip="Projected High-alert exposure due before today plus seven days, including overdue tasks." />
+              tip="Current Medium and High inventory cost with stop-sell dates from today through the next six days. Ignores Overdue and Due Today." />
           </div>
         </div>
         <div className={styles.quick}>
           <h2>Action Worklist</h2>
-          {(['overdue', 'today'] as const).map(deadline =>
-            <button key={deadline} aria-pressed={filters.deadline === deadline}
-              onClick={() => filter({ deadline: filters.deadline === deadline ? undefined : deadline })}>
-              {deadline === 'today' ? 'Due Today' : 'Overdue'}
-            </button>)}
-          <input aria-label="Search" type="search" value={search} maxLength={500} placeholder="Search task or article"
-            onChange={event => setSearch(event.target.value)} />
+          <DeadlineButtons value={filters.deadline} change={deadline => filter({ deadline })} />
+          <input aria-label="Search" type="search" value={filters.taskId ?? search} maxLength={500} placeholder="Search task or article"
+            onChange={event => { if (filters.taskId) filter({ taskId: undefined }); setSearch(event.target.value) }} />
         </div>
-        <InventoryTable data={list} busy={busy} selected={selection} change={setSelection}
+        <InventoryTable highlight={highlight} data={list} busy={busy} selected={selection} change={setSelection}
           refresh={() => setAttempt(value => value + 1)} onPage={page => filter({ page })} />
       </>}
-  </Workspace>
+  </>
 }

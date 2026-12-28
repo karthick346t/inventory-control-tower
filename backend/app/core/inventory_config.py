@@ -4,7 +4,7 @@ from typing import Literal, Self
 from zoneinfo import ZoneInfo
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 type Action = Literal["Vendor Return", "Markdown", "Donate", "Dump"]
 
@@ -131,10 +131,18 @@ class BusinessClock(BaseModel):
     local_timezone: str
 
 
+class ReallocationConfig(BaseModel):
+    temporary_only: Literal[True]
+    editable_statuses: set[Literal["Approved", "Declined"]]
+    edit_before: Literal["till_date"]
+    inclusive: StrictBool
+
+
 class InventoryConfig(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
 
     business_clock: BusinessClock
+    reallocation: ReallocationConfig
     alert: AlertThresholds
     buyer_action: BuyerActionConfig
     recovery: RecoveryConfig

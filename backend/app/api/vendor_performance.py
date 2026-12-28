@@ -6,7 +6,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_ict_session
-from app.features.completed_tasks import AccessDenied
 from app.features.vendor_performance import list_vendors
 from app.schemas.vendor_performance import VendorFilters, VendorPage
 
@@ -24,7 +23,5 @@ def vendor_performance(
     response.headers["X-Business-Date"] = today.isoformat()
     try:
         return list_vendors(session, filters, today)
-    except AccessDenied:
-        raise HTTPException(403, "Vendor Performance access denied") from None
     except SQLAlchemyError:
         raise HTTPException(503, "Vendor Performance temporarily unavailable") from None

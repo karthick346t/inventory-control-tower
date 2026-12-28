@@ -1,0 +1,35 @@
+.bell { position: relative; }
+.bell span { position: absolute; top: -5px; right: -6px; border: 2px solid white; background: var(--red); color: white; border-radius: 16px; font-size: 11px; font-weight: 700; padding: 2px 5px; min-width: 21px; }
+.dialog { width: min(1080px, 96vw); height: min(650px, 90dvh); max-width: none; max-height: none; border: 0; border-radius: 10px; padding: 0; color: var(--text); }
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog::backdrop { background: #0006; }
+.dialog header, .search, .dialog footer { display: flex; align-items: center; gap: 8px; padding: 14px 20px; }
+.dialog header { justify-content: space-between; border-bottom: 1px solid var(--border); }
+.dialog header button { font-size: 22px; }
+.search input, .dialog footer button { font-weight: 600; padding: 0 13px; height: 35px; border: 1px solid var(--border); border-radius: var(--radius); background: white; }
+.search input { font-weight: 400; width: min(100%, 300px); }
+.dialog footer button:last-child { color: white; background: var(--green); }
+.dialog footer { background: var(--background); justify-content: flex-end; }
+.dialog button:disabled { opacity: .6; }
+.dialog p { color: var(--red); padding: 6px 20px; }
+.dialog p button { text-decoration: underline; }
+.scroll { flex: 1; overflow: auto; margin: 0 18px; }
+.scroll table { border-spacing: 0; text-align: left; table-layout: fixed; width: 100%; min-width: 620px; }
+.scroll th { position: sticky; z-index: 1; top: 0; background: var(--background); color: var(--subheading); font-size: 11px; text-transform: uppercase; padding: 9px; }
+.scroll th:first-child { width: 29%; padding-left: 22px; }
+.scroll th:last-child { width: 15%; }
+.scroll td { padding: 11px 9px; height: 46px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; font-size: 13px; }
+.scroll td[colspan] { text-align: center; }
+.scroll time { color: var(--secondary); }
+.scroll button { text-align: left; }
+.scroll button[data-linked=true] { text-decoration: underline; color: var(--green); font-weight: 600; }
+.scroll tr[data-unread] { cursor: pointer; }
+.scroll tr[data-unread] td:first-child { position: relative; padding-left: 22px; }
+.scroll tr[data-unread=true] td:first-child::before { content: ''; position: absolute; left: 8px; top: calc(50% - 3px); background: var(--green); width: 7px; height: 7px; border-radius: 50%; }
+.scroll tr[data-unread=true] td:nth-child(2) { font-weight: 600; }
+.scroll tr[data-unread]:hover { background: var(--selected); }
+@media (max-width: 690px) {
+  .search input { width: 100%; }
+  .search { padding: 8px; }
+  .scroll { margin: 0 8px; }
+}

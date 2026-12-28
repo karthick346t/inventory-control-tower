@@ -1,16 +1,14 @@
 import unittest
 from datetime import date
-from unittest.mock import patch
 
 from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
-from app.features.completed_tasks import AccessDenied
+from app.features.access import AccessDenied
 from app.features.leadership import insights, options, rsc_performance
 from app.models import (
-    Category, ICTUser, LeadershipSnapshot, UserRSC,
+    Category, ICTUser, RoleScreen, LeadershipSnapshot, UserRSC,
 )
 from app.schemas.leadership import LeadershipFilters, RankingFilters
 
@@ -19,22 +17,21 @@ class LeadershipTests(unittest.TestCase):
     today = date(2026, 2, 20)
 
     def setUp(self) -> None:
-        identity = patch.multiple(settings, app_env="local", dev_user_id="lead")
-        identity.start()
-        self.addCleanup(identity.stop)
         engine = create_engine("sqlite://")
         self.addCleanup(engine.dispose)
         self.session = Session(engine)
+        self.session.info["subject"] = "lead"
         self.addCleanup(self.session.close)
         connection = self.session.connection()
         connection.exec_driver_sql("ATTACH DATABASE ':memory:' AS sobeys")
-        for model in (Category, ICTUser, UserRSC, LeadershipSnapshot):
+        for model in (Category, ICTUser, RoleScreen, UserRSC, LeadershipSnapshot):
             table = model.__table__
             columns = ", ".join(f"{col.name} {col.type}" for col in table.columns)
             connection.exec_driver_sql(f"CREATE TABLE {table.fullname} ({columns})")
 
         self.session.add_all([
             ICTUser(user_id="lead", role_id=103),
+            RoleScreen(role_id=103, screen_no="5", role_name="Leadership"),
             UserRSC(user_id="other", rsc_number="A", region="East"),
             UserRSC(user_id="other", rsc_number="B", region="West"),
             UserRSC(user_id="other", rsc_number="C", region="East"),
@@ -68,7 +65,7 @@ class LeadershipTests(unittest.TestCase):
         self.assertEqual(result.categories, {"Fresh": "X"})
         self.assertEqual(result.regions, {"East": ["A", "C"], "West": ["B"]})
         self.assertEqual(result.rscs, ["A", "B", "C", "D"])
-        settings.dev_user_id = "unknown"
+        self.session.info["subject"] = "unknown"
         with self.assertRaises(AccessDenied):
             options(self.session, self.today)
 
@@ -111,9 +108,11 @@ class LeadershipTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             RankingFilters(count=0)
 
-    def test_wrong_role_and_nonlocal_identity_denied(self) -> None:
-        with patch.object(settings, "app_env", "production"), self.assertRaises(AccessDenied):
+    def test_wrong_role_and_missing_identity_denied(self) -> None:
+        self.session.info.pop("subject")
+        with self.assertRaises(AccessDenied):
             insights(self.session, LeadershipFilters(), self.today)
+        self.session.info["subject"] = "lead"
         self.session.get(ICTUser, "lead").role_id = 100
         with self.assertRaises(AccessDenied):
             rsc_performance(self.session, RankingFilters(), self.today)

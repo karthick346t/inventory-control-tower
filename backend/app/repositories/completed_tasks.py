@@ -1,47 +1,17 @@
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, RowMapping, Select, case, func, or_, select
+from sqlalchemy import Date, RowMapping, Select, case, func, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    Article, ICTUser, PurchaseOrder, ReallocationRequest, RoleScreen, TaskVersion,
-    UserCategory, UserRSC, Vendor,
+    Article, ICTUser, PurchaseOrder, RoleScreen, TaskVersion,
+    Vendor,
 )
+from app.repositories.access import assigned_rscs, permitted_categories
 from app.repositories.search import search_priority
 from app.rules.recovery import recovered_value
 from app.schemas.completed_tasks import TaskFilters
-
-
-def user_role(session: Session, user_id: str, screen: str) -> str | None:
-    return session.scalar(
-        select(RoleScreen.role_name)
-        .join(ICTUser, ICTUser.role_id == RoleScreen.role_id)
-        .where(ICTUser.user_id == user_id, RoleScreen.screen_no == screen)
-    )
-
-
-def permitted_categories(user_id: str, today: date) -> Select:
-    request = ReallocationRequest
-    approvals = select(request.request_id).where(
-        request.requester_user_id == user_id,
-        request.category_id == UserCategory.category_id,
-        request.action_status == "Approved",
-    )
-    current = approvals.where(request.from_date <= today, request.till_date >= today)
-    return (
-        select(UserCategory.category_id)
-        .join(ICTUser, ICTUser.user_id == UserCategory.user_id)
-        .where(
-            UserCategory.user_id == user_id,
-            UserCategory.is_active.is_(True),
-            or_(
-                UserCategory.category_id == ICTUser.category_id,
-                ~approvals.exists(),
-                current.exists(),
-            ),
-        )
-    )
 
 
 def completion_events(task_id: str | None, cutoff: datetime | None = None) -> Select:
@@ -62,16 +32,12 @@ def completion_events(task_id: str | None, cutoff: datetime | None = None) -> Se
     latest = func.max(history.updated_at)
     return (
         select(
-            history.task_id,
+            history.task_id, latest.label("latest_at"),
             func.max(history.updated_at).filter(transition).label("completed_at"),
         )
         .group_by(history.task_id)
         .having(latest == latest.filter(completed))
     )
-
-
-def assigned_rscs(user_id: str) -> Select:
-    return select(UserRSC.rsc_number).where(UserRSC.user_id == user_id)
 
 
 def visible_tasks(

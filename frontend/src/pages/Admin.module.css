@@ -1,0 +1,16 @@
+.filters.filters { grid-template-columns: repeat(3,minmax(120px,210px)) 1fr; }
+.filters > button { justify-self: end; }
+.grid.grid th:nth-child(n) { width: auto; }
+.grid.grid th:nth-child(7) { width: 190px; }
+.grid.grid th:last-child { width: 92px; }
+.grid.grid td { font-size: 14px; height: 48px; font-weight: 400; padding: 8px 9px; }
+.grid.grid :is(th,td):last-child { text-align: center; }
+.actions { display: flex; gap: 8px; }
+.actions button { flex: 1; border: 1px solid var(--border); padding: 7px; border-radius: var(--radius); font-weight: 600; }
+.approve { color: white; background: var(--green); }
+.actions button:disabled { background: var(--background); color: var(--secondary); }
+.comment { position: relative; padding: 6px; }
+.comment span { display: none; position: absolute; top: 0; right: 100%; width: 240px; text-align: left; padding: 10px; border-radius: var(--radius); background: var(--tooltip); box-shadow: var(--tooltip-shadow); z-index: 2; white-space: pre-wrap; }
+.comment:is(:hover,:focus) span { display: block; }
+.grid tr:nth-child(n+4) .comment span { top: auto; bottom: 0; }
+@media(max-width: 700px) { .filters.filters { grid-template-columns: repeat(2,minmax(0,1fr)); } }

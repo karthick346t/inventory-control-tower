@@ -5,7 +5,7 @@ from sqlalchemy import Select, case, func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.models import Article, Category, ICTUser, PurchaseOrder, RoleScreen, TaskVersion, UserCategory, UserRSC, Vendor
-from app.repositories.completed_tasks import assigned_rscs, permitted_categories
+from app.repositories.access import assigned_rscs, permitted_categories
 from app.schemas.buyer import Scope
 
 
@@ -26,7 +26,7 @@ def inventory_query(user_id: str, today: date, scope: Scope) -> Select:
         .where(
             po.rsc_number.in_(assigned_rscs(user_id)),
             Article.category_id.in_(permitted_categories(user_id, today)),
-            po.po_date_received <= today, po.qty > 0,
+            po.po_date_received <= today, po.qty >= 0,
         )
     )
     if scope.categories:
@@ -34,19 +34,19 @@ def inventory_query(user_id: str, today: date, scope: Scope) -> Select:
     return query
 
 
-def vendor_options(session: Session, user_id: str, today: date, scope: Scope) -> dict[str, str]:
-    query = inventory_query(user_id, today, scope).with_only_columns(
-        Vendor.vendor_id, Vendor.vendor_name, maintain_column_froms=True,
-    ).distinct().order_by(Vendor.vendor_name, Vendor.vendor_id)
+def vendor_options(session: Session) -> dict[str, str]:
+    query = select(Vendor.vendor_id, Vendor.vendor_name).order_by(func.lower(Vendor.vendor_name), Vendor.vendor_id)
     return dict(session.execute(query).all())
 
 
 def inventory(
     session: Session, user_id: str, now: datetime, scope: Scope,
-    task_id: str | None = None, *, require_task: bool = False,
+    task_id: str | None = None, *, require_task: bool = False, officer: bool = False,
 ) -> Iterator[tuple[PurchaseOrder, str, str, TaskVersion | None]]:
     po = PurchaseOrder
     query = inventory_query(user_id, now.date(), scope)
+    if not (require_task or officer or task_id):
+        query = query.where(po.qty > 0)
     if scope.vendors:
         query = query.where(po.vendor_id.in_(scope.vendors))
 
@@ -63,10 +63,18 @@ def inventory(
         latest,
         (latest.rsc_number_article_id__po_id == po.rsc_number_article_id__po_id)
         & (ranked.c.position == 1),
-        isouter=not require_task and task_id is None,
+        isouter=not officer and not require_task and task_id is None,
     )
     if task_id:
         query = query.where(latest.task_id == task_id)
+    if officer:
+        query = query.where(
+            latest.officer_user_id == user_id,
+            latest.status.in_(("Assigned", "In Progress")),
+            latest.article_id == po.article_id, latest.rsc_number == po.rsc_number, latest.po_id == po.po_id,
+        )
+        yield from session.execute(query)
+        return
     # Each PO balance contributes once even if two task IDs reference the same line.
     seen = set()
     for line, article, vendor, current in session.execute(

@@ -49,7 +49,7 @@ reallocation:
   temporary_only: true
   editable_statuses: [Approved, Declined]
   edit_before: till_date
-  inclusive: false
+  inclusive: true
 alert:
   low_through_pct: 60
   medium_through_pct: 80

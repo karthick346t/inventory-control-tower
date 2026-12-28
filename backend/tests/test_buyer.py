@@ -7,17 +7,20 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
-from app.features import buyer
-from app.features.completed_tasks import AccessDenied, list_tasks
+from app.features import buyer, notifications, officer
+from app.features.generation import generate_pending_tasks
+from app.features.access import AccessDenied
+from app.features.completed_tasks import list_tasks, view_task
 from app.models import (
-    Article, Category, ICTUser, PurchaseOrder, ReallocationRequest, RoleScreen,
+    Article, Category, ICTUser, Notification, PurchaseOrder, ReallocationRequest, RoleScreen,
     TaskVersion, UserCategory, UserRSC, Vendor,
 )
 from app.repositories import buyer as repository
 from app.rules.buyer import alert_type
 from app.schemas.buyer import ReviewRequest, Scope, TaskChange, TaskChanges, WorklistFilters
 from app.schemas.completed_tasks import TaskFilters
+from app.schemas.notifications import NotificationFilters
+from app.schemas.officer import OfficerBatch, OfficerChange, OfficerFilters
 
 ZONE = ZoneInfo("Asia/Kolkata")
 NOW = datetime(2026, 12, 23, 12, tzinfo=ZONE)
@@ -27,12 +30,10 @@ DAY = timedelta(days=1)
 
 class BuyerTests(unittest.TestCase):
     def setUp(self) -> None:
-        identity = patch.multiple(settings, app_env="local", dev_user_id="buyer")
-        identity.start()
-        self.addCleanup(identity.stop)
         engine = create_engine("sqlite://")
         self.addCleanup(engine.dispose)
         self.session = Session(engine)
+        self.session.info["subject"] = "buyer"
         self.addCleanup(self.session.close)
         # SQLite discards timezone offsets when returning task timestamps.
         @event.listens_for(self.session, "loaded_as_persistent")
@@ -43,7 +44,7 @@ class BuyerTests(unittest.TestCase):
         connection = self.session.connection()
         connection.exec_driver_sql("ATTACH DATABASE ':memory:' AS sobeys")
         connection.connection.driver_connection.create_function("timezone", 2, lambda zone, value: value)
-        for model in (Article, Category, ICTUser, PurchaseOrder, ReallocationRequest, RoleScreen,
+        for model in (Article, Category, ICTUser, Notification, PurchaseOrder, ReallocationRequest, RoleScreen,
                       TaskVersion, UserCategory, UserRSC, Vendor):
             table = model.__table__
             columns = ", ".join(f"{col.name} {col.type}" for col in table.columns)
@@ -104,7 +105,7 @@ class BuyerTests(unittest.TestCase):
         self.assertIsNone(buyer.details(self.session, NOW, "task-milk", ["F"]))
         self.assertIsNone(buyer.details(self.session, NOW + DAY, "task-milk", []))
         self.assertEqual(buyer.categories(self.session, NOW + DAY), {"F": "Fruit"})
-        settings.dev_user_id = "officer"
+        self.session.info["subject"] = "officer"
         with self.assertRaises(AccessDenied):
             self.page()
 
@@ -115,7 +116,8 @@ class BuyerTests(unittest.TestCase):
         self.version("6")
         self.line("empty", qty=0)
         self.version("empty")
-        self.assertEqual(self.page().total, 0)
+        self.assertEqual(self.page().total, 1)
+        self.assertEqual(self.page().at_risk, 0)
         result = buyer.insights(self.session, NOW, Scope())
         self.assertEqual(result.inventory, Decimal("61.50"))
         self.assertEqual(result.at_risk, Decimal("51.25"))
@@ -160,7 +162,7 @@ class BuyerTests(unittest.TestCase):
             self.line(key, cost, elapsed)
             self.version(key, due=due)
         first = self.page(page_size=2)
-        self.assertEqual((first.at_risk, first.critical, first.pending, first.projected), (140, 4, 5, 21))
+        self.assertEqual((first.at_risk, first.critical, first.pending, first.projected), (140, 4, 5, 140))
         self.assertEqual([item.po_id for item in first.records], ["d", "b"])
         self.assertEqual([item.po_id for item in self.page(page=2, page_size=2).records], ["a", "e"])
         self.assertEqual(self.page(alerts=["High"], statuses=["Pending"], actions=["Markdown"],
@@ -217,8 +219,122 @@ class BuyerTests(unittest.TestCase):
         self.assertEqual(self.page().pending, 0)
         rows = list(self.session.scalars(select(TaskVersion).order_by(TaskVersion.updated_at)))
         self.assertEqual([r.status for r in rows], ["Pending", "Pending", "Assigned", "Assigned"])
-        self.assertTrue(all(r.executed_user_id == "buyer" for r in rows[2:]))
+        self.assertTrue(all((r.buyer_user_id, r.executed_user_id) == ("buyer", "buyer") for r in rows[2:]))
         self.assertEqual(buyer.details(self.session, NOW, first.task_id, []).action_history[0].status, "Assigned")
+
+    def test_temporary_dispatch_then_permanent_edit(self) -> None:
+        first, second = self.prepare_changes("one", "two")
+        grant = ReallocationRequest(request_id="cover", requester_user_id="cover", category_id="F",
+                                    from_date=TODAY, till_date=TODAY + DAY, action_status="Approved")
+        self.session.add_all([
+            ICTUser(user_id="cover", role_id=100, category_id="D"),
+            UserCategory(user_id="cover", category_id="F", is_active=True),
+            UserRSC(user_id="cover", rsc_number="A"), grant,
+        ])
+        self.session.commit()
+        self.session.info["subject"] = "cover"
+        self.save(first, second)
+        for item in (first, second):
+            row = self.session.get(TaskVersion, (item.task_id, NOW))
+            self.assertEqual((row.buyer_user_id, row.executed_user_id), ("buyer", "cover"))
+        notices = list(self.session.scalars(select(Notification)))
+        self.assertEqual(len(notices), 2)
+        self.assertTrue(all(n.sender_user_id == "cover" and n.recipient_user_id == "officer"
+                            and n.task_version.buyer_user_id == "buyer" for n in notices))
+        grant.action_status = "Declined"
+        self.session.commit()
+        self.session.info["subject"] = "buyer"
+        first.status, first.updated_at, first.comment = "Assigned", NOW, "Checked"
+        self.save(first, now=NOW + DAY)
+        edit = self.session.get(TaskVersion, (first.task_id, NOW + DAY))
+        self.assertEqual((edit.buyer_user_id, edit.executed_user_id), ("buyer", "buyer"))
+
+    def test_missing_owner_blocks_officer_update(self) -> None:
+        self.officer_scope()
+        change = self.execution("one", "Assigned")
+        self.session.get(ICTUser, "buyer").category_id = "D"
+        self.session.commit()
+        with self.assertRaisesRegex(buyer.TaskConflict, "missing"):
+            officer.execute(self.session, change, lambda: NOW)
+
+    def test_dispatch_requires_unique_permanent_owner(self) -> None:
+        change, = self.prepare_changes("one")
+        self.session.add_all([ICTUser(user_id="extra", role_id=100, category_id="F"),
+                              UserRSC(user_id="extra", rsc_number="A")])
+        self.session.commit()
+        with self.assertRaisesRegex(buyer.TaskConflict, "ambiguous"):
+            self.save(change)
+        self.assertEqual(self.page().pending, 1)
+
+    def test_notification_inbox_and_recipient_isolation(self) -> None:
+        first, second = self.prepare_changes("one", "two")
+        self.save(first, second)
+        with self.assertRaises(buyer.TaskConflict):
+            self.save(first)
+        self.assertEqual(notifications.inbox(self.session, NotificationFilters()).total, 0)
+        self.session.info["subject"] = "officer"
+        filters = NotificationFilters(article="pPl", notification_type="Update", page_size=1)
+        page = notifications.inbox(self.session, filters)
+        self.assertEqual((page.total, len(page.records)), (2, 1))
+        item = page.records[0]
+        self.assertEqual(item.navigation_task_id, item.task_id)
+        self.assertEqual((item.sender_user_id, item.sender_name, item.article_id), ("buyer", "Buyer", "X"))
+        self.assertFalse(item.is_read)
+        filters.page = 2
+        self.assertNotEqual(notifications.inbox(self.session, filters).records[0].notification_id,
+                            item.notification_id)
+        for query in (NotificationFilters(article="milk"), NotificationFilters(notification_type="Other")):
+            self.assertEqual(notifications.inbox(self.session, query).total, 0)
+        self.session.rollback()
+        self.session.info["subject"] = "buyer"
+        self.assertFalse(notifications.mark_read(self.session, item.notification_id))
+        notifications.mark_read(self.session)
+        self.session.info["subject"] = "officer"
+        self.assertEqual(notifications.unread_count(self.session).unread_count, 2)
+        self.session.rollback()
+        self.assertTrue(notifications.mark_read(self.session, item.notification_id))
+        self.assertTrue(notifications.mark_read(self.session, item.notification_id))
+        self.assertEqual(notifications.unread_count(self.session).unread_count, 1)
+        self.session.rollback()
+        notifications.mark_read(self.session)
+        self.assertEqual(notifications.unread_count(self.session).unread_count, 0)
+
+    def test_combined_edit_and_unchanged_comment(self) -> None:
+        change, = self.prepare_changes("one", status="Assigned")
+        change.comment = "Review inventory"
+        change.due_date = TODAY + DAY
+        self.save(change)
+        change.updated_at = NOW
+        self.save(change, now=NOW + timedelta(minutes=1))
+        notice = self.session.scalars(select(Notification)).one()
+        self.assertIn("Due date", notice.message)
+        self.assertIn("Comment", notice.message)
+        self.assertEqual(notice.task_version.updated_at, NOW)
+        self.assertEqual(notice.task_version.task_id, change.task_id)
+
+    def test_officer_events_and_exact_navigation(self) -> None:
+        self.officer_scope()
+        change = self.execution("a", "Assigned")
+        self.execution("ab", "Assigned")
+        self.execution("outside", "Assigned", rsc="C")
+        officer.execute(self.session, change, lambda: NOW)
+        change.updated_at = NOW
+        change.status = change.target = "In Progress"
+        change.comment = "Checking cases"
+        later = NOW + timedelta(minutes=1)
+        officer.execute(self.session, change, lambda: later)
+        for key, count in (("task-a", 1), ("task-outside", 0), ("task-", 0)):
+            filters = OfficerFilters(task_id=key)
+            self.assertEqual(officer.worklist(self.session, later, filters).total, count)
+        self.session.info["subject"] = "buyer"
+        records = notifications.inbox(self.session, NotificationFilters()).records
+        self.assertEqual(len(records), 2)
+        self.assertIn("Comment", records[0].message)
+        self.assertIn("in progress", records[1].message)
+        self.assertTrue(all(row.sender_user_id == "officer" and row.navigation_task_id == change.task_id
+                            for row in records))
+        self.assertEqual(self.page(task_id=change.task_id).total, 1)
+        self.assertEqual(self.page(task_id="task-outside").total, 0)
 
     def test_bulk_rejection_preserves_pending(self) -> None:
         first, second = self.prepare_changes("one", "two")
@@ -230,6 +346,7 @@ class BuyerTests(unittest.TestCase):
         with self.assertRaises(buyer.TaskConflict):
             self.save(first, second)
         self.assertEqual(self.page().pending, 2)
+        self.assertIsNone(self.session.scalar(select(Notification)))
 
     def test_edit_and_expired_revision(self) -> None:
         change, = self.prepare_changes("one", status="In Progress")
@@ -245,6 +362,11 @@ class BuyerTests(unittest.TestCase):
         rows = list(self.session.scalars(select(TaskVersion).order_by(TaskVersion.updated_at)))
         self.assertEqual([r.status for r in rows], ["In Progress", "In Progress", "Assigned"])
         self.assertEqual((rows[-1].officer_user_id, rows[-1].action_details), ("officer", None))
+        notices = list(self.session.scalars(select(Notification).order_by(Notification.created_at)))
+        self.assertEqual(len(notices), 2)
+        self.assertIn("Action changed to Donate", notices[-1].message)
+        self.assertIn("Due date", notices[-1].message)
+        self.assertEqual(notices[-1].task_version, rows[-1])
 
     def test_changed_version_and_scope(self) -> None:
         change, = self.prepare_changes("one")
@@ -337,3 +459,336 @@ class BuyerTests(unittest.TestCase):
             with self.assertRaises(buyer.TaskConflict):
                 self.save(change)
         self.assertEqual(self.page().records[0].action, "Dump")
+
+    def officer_scope(self, role: str = "QC Officer") -> None:
+        self.session.info["subject"] = "officer"
+        self.session.get(RoleScreen, (101, "3")).role_name = role
+        self.session.add_all([
+            RoleScreen(role_id=101, screen_no="4", role_name=role),
+            UserRSC(user_id="officer", rsc_number="A"),
+            UserCategory(user_id="officer", category_id="F", is_active=True),
+        ])
+
+    def test_officer_latest_scope_and_history(self) -> None:
+        self.officer_scope()
+        self.line("wrong-rsc", rsc="B")
+        self.line("wrong-category", article="Y")
+        for key in ("reassigned", "done", "pending", "open"):
+            self.line(key)
+            self.version(key, "Pending", 8)
+        for key in ("wrong-rsc", "wrong-category", "reassigned", "done", "open"):
+            self.version(key, "Assigned", 9)
+        self.version("done", "Completed", 10)
+        self.version("open", "In Progress", 10)
+        self.version("open", "Completed", 13)
+        self.version("reassigned", "In Progress", 10)
+        self.session.flush()
+        self.session.query(TaskVersion).filter_by(task_id="task-reassigned", status="In Progress").update(
+            {"officer_user_id": "another"})
+        page = officer.worklist(self.session, NOW, OfficerFilters())
+        self.assertEqual(page.eligible, {"task-open": "In Progress"})
+        self.assertEqual(officer.scope(self.session, NOW).categories, {"F": "Fruit"})
+        for key in ("wrong-rsc", "wrong-category", "done", "pending", "reassigned"):
+            self.assertIsNone(officer.details(self.session, NOW, "task-" + key))
+        detail = officer.details(self.session, NOW, "task-open")
+        self.assertEqual([event.status for event in detail.action_history], ["In Progress", "Assigned"])
+        self.assertEqual(officer.worklist(self.session, NOW + DAY, OfficerFilters()).total, 0)
+        self.session.info["subject"] = "buyer"
+        self.session.add(RoleScreen(role_id=100, screen_no="4", role_name="Buyer"))
+        with self.assertRaises(AccessDenied):
+            officer.worklist(self.session, NOW, OfficerFilters())
+        with self.assertRaises(AccessDenied):
+            officer.details(self.session, NOW, "task-open")
+
+    def test_officer_filters_order_and_paging(self) -> None:
+        self.officer_scope("IC Officer")
+        for key, cost, age in (("a", "10", 9), ("b", "10", 10), ("c", "150", 7),
+                               ("d", "12", 9), ("e", "10", 9)):
+            self.line(key, cost, age, vendor="W" if key == "c" else "V")
+            self.version(key, "In Progress" if key == "c" else "Assigned", due=-1 if key == "c" else 0)
+        def page(**filters: object):
+            return officer.worklist(self.session, NOW, OfficerFilters(**filters))
+
+        self.assertEqual([row.po_id for row in page(page_size=2).records], ["d", "b"])
+        self.assertEqual([row.po_id for row in page(page=2, page_size=2).records], ["a", "e"])
+        self.assertEqual(len(page(page_size=1).eligible), 5)
+        self.assertEqual(page(deadline="today").total, 4)
+        self.assertEqual(page(deadline="overdue", due_date=TODAY - DAY, search="Appels",
+                              categories=["F"], vendors=["W"], actions=["Markdown"],
+                              alerts=["Medium"], statuses=["In Progress"]).total, 1)
+        self.assertEqual(page(search="task-c").total, 1)
+        for field, value in (("categories", ["D"]), ("vendors", ["missing"]), ("actions", ["Dump"]),
+                             ("due_date", TODAY + DAY), ("statuses", ["Assigned"]), ("alerts", ["High"])):
+            self.assertEqual(page(deadline="overdue", **{field: value}).total, 0)
+
+    def execution(self, key: str, status: str = "In Progress", action: str = "Markdown",
+                  elapsed: int = 10, rsc: str = "A") -> OfficerChange:
+        self.line(key, "100", elapsed, rsc=rsc).qty_received = 12
+        self.version(key, "Assigned", 8, due=-1)
+        if status == "In Progress":
+            self.version(key, status, 9, due=-1)
+        for row in self.session.scalars(select(TaskVersion).where(TaskVersion.task_id == "task-" + key)):
+            row.action_type = action
+            row.action_details = 25 if action == "Markdown" else None
+        self.session.commit()
+        return OfficerChange(
+            task_id="task-" + key, updated_at=NOW.replace(hour=8 if status == "Assigned" else 9),
+            status=status, target="In Progress" if status == "Assigned" else "Completed",
+            comment=None if status == "Assigned" else "Done",
+        )
+
+    def test_officer_completion_outcomes_and_replay(self) -> None:
+        self.officer_scope()
+        changes = [self.execution(str(i), action=action, elapsed=15 if action == "Dump" else 10)
+                   for i, action in enumerate(("Vendor Return", "Markdown", "Donate", "Dump"))]
+        officer.execute(self.session, OfficerBatch(changes=changes), lambda: NOW)
+        with self.assertRaises(buyer.TaskConflict):
+            officer.execute(self.session, changes[0], lambda: NOW + DAY)
+        self.session.info["subject"] = "buyer"
+        inbox = notifications.inbox(self.session, NotificationFilters())
+        self.assertEqual(inbox.total, 4)
+        self.assertTrue(all(item.task_status == "Completed" and item.navigation_task_id is None
+                            and item.sender_user_id == "officer" for item in inbox.records))
+        self.assertEqual(self.page(task_id=changes[0].task_id).total, 0)
+        self.session.info["subject"] = "officer"
+        for i, recovered in enumerate((100, 75, 0, 0)):
+            completed = self.session.get(TaskVersion, (changes[i].task_id, NOW))
+            self.assertEqual((completed.buyer_user_id, completed.executed_user_id), ("buyer", "officer"))
+            po = self.session.get(PurchaseOrder, str(i))
+            self.assertEqual((po.qty, po.inventory_cost, po.qty_received), (0, 0, 12))
+            detail = view_task(self.session, changes[i].task_id, TODAY, ZONE)
+            self.assertEqual(detail.product.quantity, 5)
+            outcome = detail.financial_outcome
+            self.assertEqual((outcome.cost_at_risk, outcome.value_recovered, outcome.shrink),
+                             (100, recovered, 100 - recovered))
+            self.assertEqual([e.status for e in detail.action_history], ["Completed", "In Progress", "Assigned"])
+            self.assertEqual(detail.action_history[0].user_name, "Officer")
+        self.assertEqual(officer.worklist(self.session, NOW, OfficerFilters()).total, 0)
+
+    def test_officer_start_stale_and_comment(self) -> None:
+        self.officer_scope("IC Officer")
+        change = self.execution("a", "Assigned")
+        with self.assertRaises(ValueError):
+            officer.execute(self.session, change.model_copy(update={"target": "Completed"}), lambda: NOW)
+        officer.execute(self.session, change, lambda: NOW)
+        with self.assertRaises(buyer.TaskConflict):
+            officer.execute(self.session, change, lambda: NOW + DAY)
+        change.updated_at = NOW
+        change.status = "In Progress"
+        for target in ("Completed", "In Progress"):
+            change.target = target
+            with self.assertRaises(ValueError):
+                officer.execute(self.session, change, lambda: NOW + DAY)
+        change.comment = "Expired"
+        officer.execute(self.session, change, lambda: NOW + DAY)
+        rows = list(self.session.scalars(select(TaskVersion).order_by(TaskVersion.updated_at)))
+        self.assertTrue(all((r.buyer_user_id, r.executed_user_id) == ("buyer", "officer") for r in rows[1:]))
+        self.assertEqual([r.status for r in rows], ["Assigned", "In Progress", "In Progress"])
+        self.assertEqual((rows[-1].executed_user_id, rows[-1].comment, rows[-1].action_type),
+                         ("officer", "Expired", "Markdown"))
+
+    def test_officer_atomic_expiry_and_scope(self) -> None:
+        self.officer_scope()
+        valid = self.execution("valid")
+        expired = self.execution("expired", elapsed=11)
+        denied = self.execution("denied", rsc="B")
+        for action, age in (("Donate", 15), ("Vendor Return", 11)):
+            with self.assertRaises(ValueError):
+                officer.execute(self.session, self.execution(action, action=action, elapsed=age), lambda: NOW)
+        with self.assertRaises(buyer.TaskConflict):
+            officer.execute(self.session, denied, lambda: NOW)
+        with self.assertRaises(ValueError):
+            officer.execute(self.session, OfficerBatch(changes=[valid, expired]), lambda: NOW)
+        self.assertEqual(self.session.get(PurchaseOrder, "valid").qty, 5)
+        self.assertEqual(officer.details(self.session, NOW, valid.task_id).item.status, "In Progress")
+        self.session.rollback()
+        start = self.execution("start", "Assigned", elapsed=11)
+        with self.assertRaises(ValueError):
+            officer.execute(self.session, start, lambda: NOW)
+        for batch in ([valid, valid], [valid, start], [valid.model_copy(update={"target": "In Progress"})]):
+            with self.assertRaises(ValueError):
+                OfficerBatch(changes=batch)
+        with self.assertRaises(ValueError):
+            OfficerChange.model_validate({**valid.model_dump(), "qty": 8})
+
+    def test_master_vendors_are_independent_of_scope(self) -> None:
+        self.session.add(Vendor(vendor_id="Z", vendor_name="Apple"))
+        self.line("x", rsc="C", vendor="W")
+        self.version("x", "Assigned")
+        expected = ["Z", "V", "W"]
+        self.assertEqual(list(self.page(categories=["D"]).vendors), expected)
+        self.assertEqual(list(buyer.insights(self.session, NOW, Scope()).vendors), expected)
+        self.officer_scope()
+        page = officer.worklist(self.session, NOW, OfficerFilters(vendors=["W"]))
+        self.assertEqual(list(page.vendors), expected)
+        self.assertEqual(page.total, 0)
+
+    def test_officer_later_version_and_role(self) -> None:
+        self.officer_scope()
+        change = self.execution("race")
+        self.version("race", "In Progress", 11)
+        self.session.commit()
+        with self.assertRaises(buyer.TaskConflict):
+            officer.execute(self.session, change, lambda: NOW)
+        self.session.info["subject"] = "buyer"
+        with self.assertRaises(AccessDenied):
+            officer.execute(self.session, change, lambda: NOW)
+        self.assertEqual(self.session.get(PurchaseOrder, "race").qty, 5)
+
+    def test_officer_rollback_after_flush(self) -> None:
+        self.officer_scope()
+        changes = [self.execution("a"), self.execution("b")]
+
+        def fail_after_flush(session: Session, context: object) -> None:
+            raise RuntimeError("Simulated database failure")
+
+        event.listen(self.session, "after_flush", fail_after_flush, once=True)
+        with self.assertRaises(RuntimeError):
+            officer.execute(self.session, OfficerBatch(changes=changes), lambda: NOW)
+        self.assertIsNone(self.session.scalar(select(Notification)))
+        for key in ("a", "b"):
+            po = self.session.get(PurchaseOrder, key)
+            self.assertEqual((po.qty, po.inventory_cost), (5, 100))
+        self.assertEqual(len(list(self.session.scalars(select(TaskVersion)))), 4)
+
+    def test_generation_and_refresh(self) -> None:
+        self.officer_scope()
+        self.line("medium", elapsed=7).vendor_return_allowed = False
+        self.line("high")
+        self.line("low", elapsed=6)
+        self.line("future", elapsed=-1)
+        self.line("zero", qty=0)
+        self.line("unmapped", rsc="B")
+        for key, status in (("sent", "Assigned"), ("busy", "In Progress"), ("done", "Completed")):
+            self.line(key)
+            self.version(key, status)
+        self.session.commit()
+        result = generate_pending_tasks(self.session, lambda: NOW)
+        self.assertEqual((result.evaluated, result.created, result.errors), (7, 2, 1))
+        again = generate_pending_tasks(self.session, lambda: NOW + timedelta(minutes=1))
+        self.assertEqual(again.created + again.refreshed, 0)
+        rows = list(self.session.scalars(select(TaskVersion).where(TaskVersion.po_id == "medium")))
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.action_type, row.action_details, row.executed_user_id), ("Markdown", None, None))
+        self.assertEqual((row.buyer_user_id, row.officer_user_id), ("buyer", "officer"))
+        original = row.task_id
+        self.session.get(PurchaseOrder, "medium").qty = 3
+        self.session.commit()
+        self.session.expunge_all()
+        changed = generate_pending_tasks(self.session, lambda: NOW + 2 * DAY)
+        self.assertGreaterEqual(changed.refreshed, 1)
+        rows = list(self.session.scalars(select(TaskVersion).where(TaskVersion.task_id == original)
+                                         .order_by(TaskVersion.updated_at)))
+        self.assertEqual([(r.qty, r.action_type) for r in rows], [(5, "Markdown"), (3, "Markdown")])
+        self.assertEqual(len(list(self.session.scalars(select(TaskVersion).where(
+            TaskVersion.po_id.in_(["sent", "busy", "done"]))))), 3)
+
+    def test_exposure_window_and_combined_deadlines(self) -> None:
+        for key, days, due in (("past", -1, -1), ("now", 0, 0), ("six", 6, 1), ("seven", 7, 1)):
+            po = self.line(key, "10", elapsed=14)
+            po.stop_sell_date = TODAY + days * DAY
+            po.code_date = TODAY + 10 * DAY
+            self.version(key, "Assigned", due=due)
+        self.assertEqual(self.page().projected, 20)
+        self.assertEqual(self.page(alerts=["Medium"]).projected, 10)
+        self.assertEqual(self.page(deadline="overdue").projected, 20)
+        self.assertEqual(self.page(deadline="both").total, 2)
+        self.officer_scope()
+        self.assertEqual(officer.worklist(self.session, NOW, OfficerFilters(deadline="both")).total, 2)
+
+    def test_live_balance_snapshots_and_zero_completion(self) -> None:
+        self.officer_scope()
+        change = self.execution("balance", "Assigned")
+        po = self.session.get(PurchaseOrder, "balance")
+        po.qty, po.inventory_cost = 2, Decimal("40")
+        self.session.commit()
+        officer.execute(self.session, change, lambda: NOW)
+        po = self.session.get(PurchaseOrder, "balance")
+        po.qty, po.inventory_cost = 0, Decimal("0")
+        self.session.commit()
+        change.status, change.target, change.updated_at, change.comment = "In Progress", "Completed", NOW, "Empty"
+        officer.execute(self.session, change, lambda: NOW + timedelta(minutes=1))
+        rows = self.session.scalars(select(TaskVersion).order_by(TaskVersion.updated_at))
+        self.assertEqual([(r.qty, r.inventory_cost) for r in rows], [(5, 100), (2, 40), (0, 0)])
+        outcome = view_task(self.session, change.task_id, TODAY, ZONE).financial_outcome
+        self.assertEqual((outcome.value_recovered, outcome.shrink), (0, 0))
+
+    def test_generation_ambiguous_mapping_and_manual_runner(self) -> None:
+        from scripts import generate_pending_tasks as runner
+
+        self.officer_scope()
+        self.line("ambiguous")
+        self.session.add_all([
+            ICTUser(user_id="other", role_id=101, user_name="Other"),
+            UserCategory(user_id="other", category_id="F", is_active=True),
+            UserRSC(user_id="other", rsc_number="A"),
+        ])
+        self.session.commit()
+        with patch.object(runner, "ict_session_factory", return_value=self.session), patch.object(
+            runner, "dispose_engines"
+        ) as dispose, patch("builtins.print") as output, patch.object(runner, "datetime") as clock:
+            clock.now.return_value = NOW
+            self.assertEqual(runner.main(), 1)
+            self.assertIn("created=0 refreshed=0 skipped=0 errors=1", output.call_args_list[0].args[0])
+            self.assertEqual(output.call_args.args[0], "ambiguous_officer=1")
+            dispose.assert_called_once()
+        self.assertIsNone(self.session.scalar(select(TaskVersion)))
+
+    def test_buyer_inventory_changes_between_edits(self) -> None:
+        change, = self.prepare_changes("edited")
+        for minute, qty in enumerate((4, 3, 2)):
+            po = self.session.get(PurchaseOrder, "edited")
+            po.qty, po.inventory_cost = qty, Decimal(qty * 7)
+            self.session.commit()
+            now = NOW + timedelta(minutes=minute)
+            self.save(change, now=now)
+            change.updated_at = now
+            change.status = "Assigned"
+            change.comment = "Updated"
+        versions = self.session.scalars(select(TaskVersion).order_by(TaskVersion.updated_at))
+        self.assertEqual([(v.qty, v.inventory_cost) for v in versions],
+                         [(5, Decimal("10.25")), (4, 28), (3, 21), (2, 14)])
+
+    def test_generation_permanent_owner_and_alert_changes_only(self) -> None:
+        self.officer_scope()
+        self.session.add_all([
+            ICTUser(user_id="cover", role_id=100, category_id="D", user_name="Cover"),
+            UserCategory(user_id="cover", category_id="F", is_active=True),
+            UserRSC(user_id="cover", rsc_number="A"),
+            ReallocationRequest(request_id="temporary", requester_user_id="cover", category_id="F",
+                                action_status="Approved", from_date=TODAY, till_date=TODAY + 5 * DAY),
+        ])
+        self.line("line", elapsed=7)
+        self.session.commit()
+        self.assertEqual(generate_pending_tasks(self.session, lambda: NOW).created, 1)
+        po = self.session.get(PurchaseOrder, "line")
+        po.qty, po.inventory_cost, po.vendor_return_allowed = 3, Decimal("8.25"), False
+        self.session.commit()
+        same = generate_pending_tasks(self.session, lambda: NOW + DAY)
+        self.assertEqual((same.skipped, same.errors, same.refreshed), (1, 0, 0))
+        self.assertEqual(generate_pending_tasks(self.session, lambda: NOW + 2 * DAY).refreshed, 1)
+        self.assertEqual(generate_pending_tasks(self.session, lambda: NOW + 4 * DAY).refreshed, 1)
+        self.assertEqual(generate_pending_tasks(self.session, lambda: NOW + 4 * DAY).skipped, 1)
+        rows = list(self.session.scalars(select(TaskVersion).order_by(TaskVersion.updated_at)))
+        self.assertEqual(len({row.task_id for row in rows}), 1)
+        self.assertEqual([(r.alert_type, r.action_type) for r in rows],
+                         [("Medium", "Vendor Return"), ("High", "Markdown"), ("Medium", "Donate")])
+        self.assertTrue(all(r.buyer_user_id == "buyer" and r.executed_user_id is None
+                            and r.action_details is None for r in rows))
+        self.assertEqual((rows[1].qty, rows[1].inventory_cost, rows[1].due_date),
+                         (3, Decimal("8.25"), TODAY + 3 * DAY))
+        self.assertEqual((po.qty, po.inventory_cost), (3, Decimal("8.25")))
+
+    def test_generation_missing_and_ambiguous_permanent_buyers(self) -> None:
+        self.officer_scope()
+        self.line("line")
+        self.session.get(ICTUser, "buyer").category_id = "D"
+        self.session.commit()
+        self.assertEqual(generate_pending_tasks(self.session, lambda: NOW).reasons, {"missing_buyer": 1})
+        self.session.get(ICTUser, "buyer").category_id = "F"
+        self.session.add_all([ICTUser(user_id="second", role_id=100, category_id="F", user_name="Second"),
+                              UserRSC(user_id="second", rsc_number="A")])
+        self.session.commit()
+        self.assertEqual(generate_pending_tasks(self.session, lambda: NOW).reasons, {"ambiguous_buyer": 1})
+        self.assertIsNone(self.session.scalar(select(TaskVersion)))

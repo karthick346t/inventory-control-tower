@@ -4,7 +4,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import RowMapping, Select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.features.access import TASK_ROLES, AccessDenied, current_user, require_screen
+from app.repositories.access import assigned_rscs
+from app.schemas.auth import Screen
 from app.repositories import completed_tasks as repository
 from app.schemas.completed_tasks import (
     CompletedTask, FinancialOutcome, FreshnessTimeline, Header, HistoryEvent,
@@ -12,35 +14,19 @@ from app.schemas.completed_tasks import (
 )
 
 
-class AccessDenied(Exception):
-    pass
-
-
-def development_user_id() -> str:
-    if settings.app_env != "local" or not settings.dev_user_id:
-        raise AccessDenied
-    return settings.dev_user_id
-
-
-def development_user(session: Session, screen: str) -> tuple[str, str]:
-    user_id = development_user_id()
-    role = repository.user_role(session, user_id, screen)
-    if role not in {"Buyer", "QC Officer", "IC Officer"}:
-        raise AccessDenied
-    return user_id, role
-
-
 def scoped_query(session: Session, today: date, zone: ZoneInfo, task_id: str | None = None,
                  categories: list[str] | None = None, cutoff: datetime | None = None) -> Select:
-    user_id, role = development_user(session, "3")
-    return repository.visible_tasks(user_id, role, today, zone, task_id, categories, cutoff if role == "Buyer" else None)
+    user = require_screen(session, Screen.COMPLETED)
+    if user.role not in TASK_ROLES:
+        raise AccessDenied
+    return repository.visible_tasks(user.user_id, user.role, today, zone, task_id, categories, cutoff)
 
 
 def list_tasks(session: Session, filters: TaskFilters, today: date, zone: ZoneInfo,
                cutoff: datetime | None = None) -> TaskPage:
     query = scoped_query(session, today, zone, categories=filters.categories, cutoff=cutoff)
     rows, total = repository.task_page(session, query, filters, today)
-    options = session.scalars(repository.assigned_rscs(settings.dev_user_id))
+    options = session.scalars(assigned_rscs(current_user(session).user_id))
     return TaskPage(
         rsc_options=sorted(options),
         records=[CompletedTask.model_validate(row) for row in rows],

@@ -67,14 +67,28 @@ export function MultiSelect<T extends string>({ label, options, selected, onChan
   </FilterDropdown>
 }
 
-export function Pagination({ data, onPage }: { data: Pick<TaskPage, 'total' | 'page' | 'page_size'>; onPage: (page: number) => void }) {
+export function Pagination({ data, onPage, children }: { children?: ReactNode; data: Pick<TaskPage, 'total' | 'page' | 'page_size'>; onPage: (page: number) => void }) {
   const { page, page_size, total } = data
   const last = Math.ceil(total / page_size)
   const start = (page - 1) * page_size + 1
   return <nav aria-label="Table pagination" className={styles.pages}>
     <span>{start}–{Math.min(page * page_size, total)} of {total}</span>
+    {children}
     <button disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Previous page">‹</button>
     Page {page} of {last}
     <button disabled={page >= last} onClick={() => onPage(page + 1)} aria-label="Next page">›</button>
   </nav>
+}
+
+export function DeadlineButtons({ value, change }: {
+  value?: 'overdue' | 'today' | 'both'
+  change: (value?: 'overdue' | 'today' | 'both') => void
+}) {
+  return (['overdue', 'today'] as const).map(key => {
+    const other = key === 'today' ? 'overdue' : 'today'
+    return <button key={key} aria-pressed={value === key || value === 'both'}
+      onClick={() => change(value === 'both' ? other : value === key ? undefined : value ? 'both' : key)}>
+      {key === 'today' ? 'Due Today' : 'Overdue'}
+    </button>
+  })
 }

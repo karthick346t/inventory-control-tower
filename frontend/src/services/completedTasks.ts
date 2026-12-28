@@ -1,9 +1,10 @@
+import { apiFetch } from './session'
 import type { TaskDetails, TaskPage, TaskQuery } from '../types/completedTasks'
 
 const endpoint = '/api/v1/completed-tasks'
 
 async function request(path: string, signal: AbortSignal) {
-  const response = await fetch(endpoint + path, { signal })
+  const response = await apiFetch(endpoint + path, { signal })
   if (response.status === 403) throw new Error('Completed Tasks access denied.')
   if (response.status === 404) throw new Error('This task is unavailable.')
   if (response.status === 422) throw new Error('Check the selected filters.')

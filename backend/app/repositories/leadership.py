@@ -3,16 +3,9 @@ from datetime import date
 from sqlalchemy import Select, extract, select
 from sqlalchemy.orm import Session, aliased
 
-from app.models import Category, ICTUser, LeadershipSnapshot, UserRSC, VendorPerformance
+from app.models import Category, LeadershipSnapshot, UserRSC, VendorPerformance
 from app.repositories.reporting import snapshot_rank
 from app.schemas.leadership import FilterOptions, LeadershipFilters
-
-
-DIRECTOR_ROLE_ID = 103
-
-
-def is_director(session: Session, user_id: str) -> bool:
-    return session.scalar(select(ICTUser.role_id).where(ICTUser.user_id == user_id)) == DIRECTOR_ROLE_ID
 
 
 def filter_options(session: Session, today: date) -> FilterOptions:

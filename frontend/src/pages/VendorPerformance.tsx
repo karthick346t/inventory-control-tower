@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { MultiSelect, Pagination } from '../components/TaskControls'
-import { Icon, Workspace } from '../components/Workspace'
+import { Icon } from '../components/Workspace'
 import { getVendors } from '../services/vendorPerformance'
 import type { VendorPage, VendorQuery } from '../types/vendorPerformance'
 import shared from './CompletedTasks.module.css'
@@ -25,7 +25,6 @@ export function VendorPerformance() {
   const [query, setQuery] = useState(defaults)
   const [search, setSearch] = useState('')
   const [data, setData] = useState<VendorPage>()
-  const [today, setToday] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -45,7 +44,6 @@ export function VendorPerformance() {
     getVendors(query, controller.signal).then(result => {
       if (controller.signal.aborted) return
       setData(result.data)
-      setToday(result.today)
       setLoading(false)
     }).catch(reason => {
       if (controller.signal.aborted) return
@@ -63,7 +61,7 @@ export function VendorPerformance() {
   const year = query.year ?? data?.year
   const month = query.month ?? data?.month
   const years = [...new Set([...(data?.year_options ?? []), ...(year ? [year] : [])])]
-  return <Workspace vendor today={today}>
+  return <>
     <h1 className={shared.title}>Vendor Performance</h1>
     <div className={shared.filters + ' ' + styles.filters} role="group" aria-label="Vendor filters">
       <label>Year
@@ -139,5 +137,5 @@ export function VendorPerformance() {
         </div>
         {data.records.length > 0 && <Pagination data={data} onPage={page => filter({ page })} />}
       </section>}
-  </Workspace>
+  </>
 }
