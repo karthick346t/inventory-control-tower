@@ -65,7 +65,7 @@
 .scroll { overflow: auto; flex: 1; }
 .scroll table { width: 100%; min-width: 1060px; border-spacing: 0; table-layout: fixed; text-align: left; background: white; }
 .scroll th { background: #f6f8f7; position: sticky; top: 0; font-weight: 600; font-size: 12px; text-transform: uppercase; color: var(--subheading); height: 41px; padding: 0 9px; }
-.scroll th:nth-child(1) { width: 10.8%; }
+.scroll th:nth-child(1) { width: max(10.8%, 140px); }
 .scroll th:nth-child(2) { width: 11.5%; }
 .scroll th:nth-child(3) { width: 13.4%; }
 .scroll th:nth-child(4) { width: 6.7%; }

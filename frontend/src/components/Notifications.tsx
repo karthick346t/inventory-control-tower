@@ -1,3 +1,4 @@
+import { TaskId } from './TaskId'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { inbox, markRead, unread } from '../services/notifications'
@@ -142,7 +143,7 @@ function Notifications({ count, close, refresh }: { count: number | undefined; c
               <td><button disabled={saving} data-linked={!!row.navigation_task_id}
                 aria-label={(row.is_read ? 'Read' : 'Unread') + ' notification for ' + (row.article_name ?? row.article_id ?? row.task_id)}>
                 {row.article_name ?? row.article_id ?? '—'}</button></td>
-              <td>{row.sender_name ?? row.sender_user_id ?? 'System'} · {row.task_id} {row.message}</td>
+              <td>{row.sender_name ?? row.sender_user_id ?? 'System'} · {row.task_id && <TaskId id={row.task_id} />} {row.message}</td>
               <td><time dateTime={row.created_at} title={new Date(row.created_at).toLocaleString()}>{timeLabel(row.created_at)}</time></td>
             </tr>)}
         </tbody>

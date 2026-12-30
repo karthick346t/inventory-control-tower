@@ -2,7 +2,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from itertools import count
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
@@ -37,8 +37,6 @@ def generate_pending_tasks(session: Session, clock: Callable[[], datetime]) -> G
         lines = generation.inventory(session, today)
         routes = generation.routing(session, today)
         versions = generation.history(session)
-        used = {row.task_id for row in versions}
-        next_ids = (f"TSK-B{i:08d}" for i in count(1))
         histories = defaultdict(list)
         linked = {}
         for row in versions:
@@ -89,11 +87,7 @@ def generate_pending_tasks(session: Session, clock: Callable[[], datetime]) -> G
                 task_id = latest.task_id
                 result.refreshed += 1
             else:
-                suffix = po.po_id[-7:]
-                task_id = f"TSK-R{int(suffix):08d}" if suffix.isdigit() else None
-                if not task_id or task_id in used:
-                    task_id = next(candidate for candidate in next_ids if candidate not in used)
-                used.add(task_id)
+                task_id = f"TSK-{uuid4()}"
                 result.created += 1
             session.add(TaskVersion(
                 task_id=task_id, updated_at=now, status="Pending", executed_user_id=None,

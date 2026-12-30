@@ -4,6 +4,7 @@ from decimal import Decimal
 from secrets import token_urlsafe
 from time import time
 from unittest.mock import patch
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
@@ -686,6 +687,35 @@ class BuyerTests(unittest.TestCase):
             po = self.session.get(PurchaseOrder, key)
             self.assertEqual((po.qty, po.inventory_cost), (5, 100))
         self.assertEqual(len(list(self.session.scalars(select(TaskVersion)))), 4)
+
+    def test_generated_ids_survive_dispatch_and_completion(self) -> None:
+        self.officer_scope()
+        for key in ("PO0000123", "PO0000124"):
+            self.line(key).qty_received = 12
+        self.session.commit()
+        self.assertEqual(generate_pending_tasks(self.session, lambda: NOW).created, 2)
+        ids = list(self.session.scalars(select(TaskVersion.task_id)))
+        self.assertEqual(len(set(ids)), 2)
+        for task_id in ids:
+            self.assertTrue(task_id.startswith("TSK-"))
+            self.assertEqual(UUID(task_id[4:]).version, 4)
+        self.session.rollback()
+        task_id = ids[0]
+        minute = timedelta(minutes=1)
+        self.session.info["subject"] = "buyer"
+        self.save(TaskChange(task_id=task_id, updated_at=NOW, status="Pending",
+                             officer_id="officer", due_date=TODAY, action="Vendor Return"),
+                  now=NOW + minute)
+        self.session.info["subject"] = "officer"
+        for index, (status, target) in enumerate(
+            [("Assigned", "In Progress"), ("In Progress", "Completed")], start=1
+        ):
+            change = OfficerChange(task_id=task_id, updated_at=NOW + index * minute,
+                                   status=status, target=target, comment="Checked")
+            officer.execute(self.session, change, lambda: NOW + (index + 1) * minute)
+        statuses = self.session.scalars(select(TaskVersion.status).where(
+            TaskVersion.task_id == task_id).order_by(TaskVersion.updated_at))
+        self.assertEqual(list(statuses), ["Pending", "Assigned", "In Progress", "Completed"])
 
     def test_generation_and_refresh(self) -> None:
         self.officer_scope()

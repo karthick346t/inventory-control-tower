@@ -1,3 +1,4 @@
+import { TaskId } from '../components/TaskId'
 import { useBuyerCategories } from '../context/BuyerCategories'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Workspace'
@@ -137,7 +138,7 @@ export function CompletedTasks() {
             <tbody>
               {!data.records.length && <tr><td colSpan={8} role="status">No completed tasks match your filters.</td></tr>}
               {data.records.map(row => <tr key={row.task_id}>
-                <td>{row.task_id}</td>
+                <td><TaskId id={row.task_id} /></td>
                 <td><Alert value={row.alert_type} /></td>
                 <td>{actionLabel(row.action_type, row.markdown_percentage)}</td>
                 <td><strong>{row.article_id}</strong></td>

@@ -1,0 +1,15 @@
+.id { display: inline-block; white-space: nowrap; }
+.id[tabindex] { cursor: help; }
+.tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--tooltip);
+  color: var(--text);
+  box-shadow: var(--tooltip-shadow);
+  font: 400 clamp(10px, 3.2vw, 13px)/1.5 Inter, "Segoe UI", Arial, sans-serif;
+  pointer-events: none;
+}

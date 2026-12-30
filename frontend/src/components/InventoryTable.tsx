@@ -1,3 +1,4 @@
+import { TaskId } from './TaskId'
 import { useBuyerCategories } from '../context/BuyerCategories'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Pagination } from './TaskControls'
@@ -33,7 +34,7 @@ const officerWidths: Record<string, number> = {
 }
 const officerColumns: typeof buyerColumns = buyerColumns.flatMap(column => {
   const compact = { ...column, width: officerWidths[column.label] ?? column.width }
-  if (column.label === 'Article Name') return [compact, { label: 'Task ID', width: 108, render: row => row.task_id }]
+  if (column.label === 'Article Name') return [compact, { label: 'Task ID', width: 134, render: row => <TaskId id={row.task_id} /> }]
   if (column.label === 'Recommended Action') return [{ ...column, label: 'Action', width: 118 }]
   if (column.label === 'Quantity') return [{ ...compact, label: 'Qty', render: row => row.quantity + ' cs' }]
   return [compact]

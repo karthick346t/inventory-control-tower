@@ -1,3 +1,4 @@
+import { TaskId } from './TaskId'
 import { useToast } from './Toast'
 import { useEffect, useRef, useState } from 'react'
 import { reviewOfficerTasks, updateOfficerTasks } from '../services/buyer'
@@ -94,7 +95,7 @@ export function OfficerReview({ ids, status, remove, close, saved }: ReviewProps
             <th key={label}>{label}</th>)}</tr></thead>
           {rows.map(({ item, location, eligible }) => <tbody key={item.task_id}>
             <tr>
-              <td><Alert value={item.alert} /></td><td>{item.task_id}</td><td>{item.article_name}</td>
+              <td><Alert value={item.alert} /></td><td><TaskId id={item.task_id} /></td><td>{item.article_name}</td>
               <td>{item.status}</td><td>{actionLabel(item.action, item.markdown_percentage)}</td>
               <td>{dateLabel(item.code_date)}</td><td>{dateLabel(item.due_date)}</td><td>{item.quantity}</td>
               <td>{item.rsc} / {location}</td><td>{item.vendor_name}</td><td>{item.po_id}</td>

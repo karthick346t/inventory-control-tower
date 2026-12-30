@@ -1,3 +1,4 @@
+import { TaskId } from './TaskId'
 import { useBuyerCategories } from '../context/BuyerCategories'
 import { useExecution } from './OfficerReview'
 import { TaskFields, useTaskSave } from './TaskReview'
@@ -64,7 +65,7 @@ function Details({ task, children }: { children?: ReactNode; task: TaskDetails |
       <section>
         <h3>Product</h3>
         <dl>
-          <div><dt>Task ID</dt><dd><b>{product.task_id}</b></dd></div>
+          <div><dt>Task ID</dt><dd><b><TaskId id={product.task_id} /></b></dd></div>
           <div><dt>Article ID</dt><dd>{product.article_id}</dd></div>
           <div><dt>Article description</dt><dd><b>{product.article_description}</b></dd></div>
           <div><dt>Quantity</dt><dd>{product.quantity} cases</dd></div>

@@ -1,7 +1,7 @@
 import unittest
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Numeric, inspect
+from sqlalchemy import DateTime, Numeric, UniqueConstraint, inspect
 from sqlalchemy.orm import configure_mappers
 
 from app.models import (
@@ -67,21 +67,35 @@ class ModelTests(unittest.TestCase):
             [("task_id", "task_id"), ("task_updated_at", "updated_at")],
         )
         self.assertFalse(TaskLog.__table__.c.task_id.foreign_keys)
-        self.assertIn("assignes_user_id", TaskLog.__table__.c)
         self.assertIn("rsc_number_article_id__po_id", TaskVersion.__table__.c)
+
+    def test_task_log_mirrors_version(self) -> None:
+        log = TaskLog.__table__
+        source = TaskVersion.__table__
+        self.assertEqual(set(log.c.keys()), set(source.c.keys()) | {"log_id"})
+        self.assertEqual(list(log.primary_key.columns.keys()), ["log_id"])
+        self.assertIn(["task_id", "updated_at"], [
+            list(key.columns.keys()) for key in log.constraints if isinstance(key, UniqueConstraint)
+        ])
+        for column in source.c:
+            mirror = log.c[column.name]
+            self.assertEqual(str(mirror.type), str(column.type))
+            self.assertEqual(mirror.nullable, column.nullable)
+            self.assertEqual({fk.target_fullname for fk in mirror.foreign_keys},
+                             {fk.target_fullname for fk in column.foreign_keys})
 
     def test_ict_column_types_and_defaults(self) -> None:
         columns = [col for table in ICTBase.metadata.tables.values() for col in table.c]
-        self.assertEqual(len(columns), 110)
+        self.assertEqual(len(columns), 113)
         timestamps = [col.type for col in columns if isinstance(col.type, DateTime)]
         self.assertEqual(len(timestamps), 6)
         self.assertTrue(all(timestamp.timezone for timestamp in timestamps))
         money = [col.type for col in columns if isinstance(col.type, Numeric)]
-        self.assertEqual(len(money), 12)
+        self.assertEqual(len(money), 13)
         for amount in money:
             self.assertIs(amount.python_type, Decimal)
             self.assertEqual((amount.precision, amount.scale), (15, 2))
         self.assertEqual(
             {col.name: str(col.server_default.arg) for col in columns if col.server_default},
-            {"is_active": "false", "is_read": "false"},
+            {"is_active": "false", "is_read": "false", "log_id": "'LOG-' || gen_random_uuid()::text"},
         )
