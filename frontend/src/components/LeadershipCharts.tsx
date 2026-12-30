@@ -8,7 +8,7 @@ import styles from './LeadershipCharts.module.css'
 const compact = new Intl.NumberFormat('en-CA', {
   style: 'currency', currency: 'CAD', notation: 'compact', minimumFractionDigits: 1, maximumFractionDigits: 1,
 })
-const colors = { Low: '#287d58', Medium: '#987012', High: '#ae2622' }
+const colors = { Low: '#287A50', Medium: '#D4A259', High: '#C65D60' }
 const series = [
   { key: 'at_risk', label: 'At Risk', color: '#208354' },
   { key: 'lost', label: 'Shrink', color: '#c9584d' },
@@ -51,7 +51,6 @@ export function Severity({ severity, controls, onSelect }: Pick<Insights, 'sever
   const [active, setActive] = useState<string>()
   const slices = severity.filter(item => Number(item.percentage) > 0)
   const selected = slices.find(item => item.severity === active)
-  const boundaries: number[] = []
   let offset = 0
   return <section>
     {controls ?? <Heading tip="Each severity’s inventory value divided by total inventory × 100.">Inventory in each alert type</Heading>}
@@ -61,7 +60,6 @@ export function Severity({ severity, controls, onSelect }: Pick<Insights, 'sever
         <circle cx="50" cy="50" r="49.9" fill={colors[slices[0].severity]} />
         {slices.map(item => {
           const start = offset
-          boundaries.push(start)
           offset += Number(item.percentage)
           const label = item.severity + ' · ' + money(item.value)
           return <circle key={item.severity} cx="50" cy="50" r="25" pathLength="100" fill="none"
@@ -76,17 +74,14 @@ export function Severity({ severity, controls, onSelect }: Pick<Insights, 'sever
             tabIndex={0} aria-label={label} onFocus={() => setActive(item.severity)}
             onBlur={() => setActive(undefined)} onPointerEnter={() => setActive(item.severity)}
             onPointerLeave={() => setActive(undefined)}
-            {...(onSelect ? hover.target(label) : {})}
+            {...(onSelect ? hover.target(label, colors[item.severity]) : {})}
             stroke={colors[item.severity]} strokeWidth="50" transform="rotate(-90 50 50)"
             strokeDasharray={slices.length === 1 ? undefined : item.percentage + ' 100'}
             strokeDashoffset={-start} />
         })}
-        {onSelect && boundaries.length > 1 && boundaries.map(angle =>
-          <line key={angle} x1="50" y1="50" x2="50" y2="0" stroke="white"
-            strokeWidth=".6" pointerEvents="none" transform={`rotate(${angle * 3.6} 50 50)`} />)}
       </svg>
       {onSelect ? hover.tooltip : selected && <span role="tooltip" className={styles.detail}>
-        {selected.severity} · {money(selected.value)}
+        <i style={{ background: colors[selected.severity] }} />{selected.severity} · {money(selected.value)}
       </span>}
     </div> : <p>No inventory for this period.</p>}
     {severity.map(item => {
@@ -102,7 +97,7 @@ export function Severity({ severity, controls, onSelect }: Pick<Insights, 'sever
 }
 
 export function useChartTooltip() {
-  const [tip, setTip] = useState<{ text: string; x: number; y: number }>()
+  const [tip, setTip] = useState<{ text: ReactNode; color?: string; x: number; y: number }>()
   const element = useRef<HTMLDivElement>(null)
   const hide = () => setTip(undefined)
 
@@ -126,13 +121,13 @@ export function useChartTooltip() {
     box.style.top = position(tip.y, box.offsetHeight, window.innerHeight) + 'px'
   }, [tip])
 
-  function target(text: string) {
+  function target(label: string, color?: string, text: ReactNode = label) {
     function follow(event: PointerEvent) {
-      setTip({ text, x: event.clientX, y: event.clientY })
+      setTip({ text, color, x: event.clientX, y: event.clientY })
     }
     return {
       tabIndex: 0,
-      'aria-label': text,
+      'aria-label': label,
       onPointerEnter: follow,
       onPointerMove: follow,
       onPointerLeave: hide,
@@ -141,13 +136,15 @@ export function useChartTooltip() {
       onFocus(event: FocusEvent) {
         if (!event.currentTarget.matches(':focus-visible')) return
         const bounds = event.currentTarget.getBoundingClientRect()
-        setTip({ text, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
+        setTip({ text, color, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
       },
     }
   }
 
   const tooltip = tip && createPortal(
-    <div ref={element} role="tooltip" className={styles.cursorTip}>{tip.text}</div>, document.body,
+    <div ref={element} role="tooltip" className={styles.cursorTip}>
+      {tip.color && <i style={{ background: tip.color }} />}{tip.text}
+    </div>, document.body,
   )
   return { target, tooltip }
 }
@@ -219,58 +216,98 @@ export function Actions({ actions }: Pick<Insights, 'actions'>) {
           <small>{item.action}</small>
         </div>)}
       </div>
-      <div className={styles.legend}><span><i style={{ background: colors.Low }} />Value recovered</span>
+      <div className={styles.legend}><span><i style={{ background: '#287d58' }} />Value recovered</span>
         <span><i style={{ background: '#c9584d' }} />Shrink</span></div>
     </>}
   </section>
 }
 
-const recoveryBands = [
-  { minimum: 80, color: 'var(--green)', label: '80–100%' },
-  { minimum: 60, color: '#29835a', label: '60% to <80%' },
-  { minimum: 0, color: '#83c7a0', label: 'Below 60%' },
-]
+const recoveryColors = { high: 'var(--green)', medium: '#29835a', low: '#83c7a0' }
 
 function recoveryAxis(rates: number[]) {
   const min = Math.min(...rates)
   const max = Math.max(...rates)
   // Four intervals align with the grid. Keep at least two points of range for close or equal rates.
-  const step = [0.5, 1, 2, 2.5, 5, 10, 20, 25].find(size => size * 3 >= max - min) ?? 25
-  const span = step * 4
-  const centered = Math.floor(((min + max) / 2 - span / 2) / step) * step
-  const baseline = Math.max(0, Math.min(100 - span, centered))
+  const intervals = 4
+  // Reserve half a tick for labels. At 100% the chart's top margin provides that space.
+  const paddedMax = (step: number) => Math.min(100, max + step / 2)
+  const step = [0.5, 1, 2, 2.5, 5, 10, 20, 25].find(size =>
+    Math.ceil(paddedMax(size) / size) - Math.floor(min / size) <= intervals
+  ) ?? 25
+  const span = step * intervals
+  const centered = Math.floor(((min + max - span) / 2) / step) * step
+  const required = Math.ceil(paddedMax(step) / step) * step - span
+  const baseline = Math.max(0, required, Math.min(100 - span, centered))
   return {
     baseline,
-    ticks: Array.from({ length: 5 }, (_, index) => baseline + index * step),
+    ticks: Array.from({ length: intervals + 1 }, (_, index) => baseline + index * step),
     height: (rate: number) => (rate - baseline) / span * 100 + '%',
   }
 }
 
-export function RSCBars({ records }: Pick<Performance, 'records'>) {
+const shrinkColors = { low: '#E7BCB9', medium: '#D88A87', high: '#B64F53' }
+
+function RSCTooltip({ row }: { row: Performance['records'][number] }) {
+  const { allocation } = row
+  return <div className={styles.rscTip}>
+    <span className={styles.recovered}>Value Recovered</span>
+    <strong className={styles.recovered}>{money(row.recovered)}</strong>
+    <span className={styles.shrink}>Shrink Value</span>
+    <strong className={styles.shrink}>{money(row.lost)}</strong>
+    {allocation && <>
+      <strong className={styles.allocation}>Current Allocation</strong>
+      <span><Icon name="profile" size={14} />Buyer</span>
+      <span>{allocation.buyer || 'Not assigned'}</span>
+      <span><Icon name="tasks" size={14} />{allocation.officer_role || 'Officer'}</span>
+      <span>{allocation.officer || 'Not assigned'}</span>
+    </>}
+  </div>
+}
+
+export function RSCBars({ report, shrink, count }: { report: Performance; shrink: boolean; count: number }) {
   const { target, tooltip } = useChartTooltip()
-  if (!records.length) return <p>No RSCs with a recovery percentage for these filters.</p>
-  const axis = recoveryAxis(records.map(row => Number(row.recovery_pct)))
+  const records = report.records.slice(0, count)
+  const metric = shrink ? 'Shrink' : 'Recovery'
+  if (!records.length) return <p>No RSCs with a {metric.toLowerCase()} percentage for these filters.</p>
+  const rates = records.map(row => Number(shrink ? row.shrink_pct : row.recovery_pct))
+  const axis = recoveryAxis(rates)
+  const { recovery_medium_pct: medium, recovery_high_pct: high,
+    shrink_low_max_pct: lowMax, shrink_medium_max_pct: mediumMax } = report
   return <>
     <div className={styles.legend}>
-      {recoveryBands.map(band => <span key={band.minimum}><i style={{ background: band.color }} />{band.label}</span>)}
+      {shrink ? <>
+        <span><i style={{ background: shrinkColors.low }} />0–{lowMax}%</span>
+        <span><i style={{ background: shrinkColors.medium }} />&gt;{lowMax}% to {mediumMax}%</span>
+        <span><i style={{ background: shrinkColors.high }} />Above {mediumMax}%</span>
+      </> : <>
+        <span><i style={{ background: recoveryColors.high }} />{high}–100%</span>
+        <span><i style={{ background: recoveryColors.medium }} />{medium}% to &lt;{high}%</span>
+        <span><i style={{ background: recoveryColors.low }} />Below {medium}%</span>
+      </>}
     </div>
     <div className={styles.scroll}>
       <div className={styles.ranking} style={{ minWidth: records.length * 82 }}>
         {axis.ticks.map(value =>
           <span key={value} style={{ bottom: axis.height(value) }}>{value}%</span>)}
         <div className={styles.bars}>
-          {records.map(row => {
-            const rate = Number(row.recovery_pct)
+          {records.map((row, index) => {
+            const rate = rates[index]
+            const backgroundColor = shrink ? shrinkColors[row.shrink_band] : recoveryColors[row.recovery_band]
             const height = axis.height(rate)
-            const band = recoveryBands.find(item => rate >= item.minimum)
-            const text = [
+            const lines = [
               row.rsc_number + ' · ' + dateLabel(row.as_of),
+              metric + ' ' + rate.toFixed(1) + '%',
               'Recovered ' + money(row.recovered),
               'Shrink ' + money(row.lost),
-            ].join('\n')
-            return <div key={row.rsc_number} {...target(text)}>
+            ]
+            if (row.allocation) {
+              const { buyer, officer_role: role, officer } = row.allocation
+              lines.push('', 'Current Allocation', 'Buyer: ' + (buyer || 'Not assigned'),
+                (role || 'Officer') + ': ' + (officer || 'Not assigned'))
+            }
+            return <div key={row.rsc_number} {...target(lines.join('\n'), undefined, <RSCTooltip row={row} />)}>
               <b style={{ bottom: height }}>{rate.toFixed(1)}%</b>
-              <div style={{ height, backgroundColor: band?.color }} />
+              <div style={{ height, backgroundColor }} />
               <small>{row.rsc_number}</small>
             </div>
           })}

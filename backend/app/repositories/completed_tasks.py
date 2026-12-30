@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Date, RowMapping, Select, case, func, select
@@ -81,12 +81,10 @@ def visible_tasks(
 
 
 def task_page(
-    session: Session, statement: Select, filters: TaskFilters, today: date
+    session: Session, statement: Select, filters: TaskFilters
 ) -> tuple[list[RowMapping], int]:
     fields = statement.selected_columns
     start, end = filters.from_date, filters.to_date
-    if start is None and end is None:
-        start, end = today - timedelta(days=29), today
     if start:
         statement = statement.where(fields.completed_date >= start)
     if end:

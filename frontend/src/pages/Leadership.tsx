@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Actions, Cards, Heading, months, RSCBars, Severity, Trend } from '../components/LeadershipCharts'
 import { ControlTowerAssistant } from '../components/ControlTowerAssistant'
 import { MultiSelect } from '../components/TaskControls'
@@ -15,16 +15,8 @@ const defaults: Scope = { regions: [], rscs: [], categories: [] }
 const initialOrder: Ranking = { ranking: 'top', count: 5 }
 const vendorDefaults: Ranking = { ranking: 'bottom', count: 5 }
 
-function defaultScope(today: string, options: FilterOptions): Scope {
-  const [year, month] = today.split('-').map(Number)
-  const previousYear = month === 1 ? year - 1 : year
-  const previousMonth = month === 1 ? 12 : month - 1
-  if (options.periods[previousYear]?.includes(previousMonth)) {
-    return { ...defaults, year: previousYear, month: previousMonth }
-  }
-  const latestYear = Object.keys(options.periods).map(Number).sort((a, b) => b - a)[0]
-  if (!latestYear) return defaults
-  return { ...defaults, year: latestYear, month: options.periods[latestYear].at(-1) }
+function defaultScope(options: FilterOptions): Scope {
+  return { ...defaults, year: options.default_year ?? undefined, month: options.default_month ?? undefined }
 }
 
 function availableRSCs(options: FilterOptions, selected: string[]) {
@@ -32,7 +24,8 @@ function availableRSCs(options: FilterOptions, selected: string[]) {
   return [...new Set(selected.flatMap(region => options.regions[region] ?? []))].sort()
 }
 
-function RankingControls({ label, order, change, limit }: {
+function RankingControls({ label, order, change, limit, children }: {
+  children?: ReactNode
   label: string; order: Ranking; change: (order: Ranking) => void; limit: number
 }) {
   const [draft, setDraft] = useState<string>()
@@ -44,6 +37,7 @@ function RankingControls({ label, order, change, limit }: {
   }
 
   return <div className={styles.controls}>
+    {children}
     <label>No. of {label}
       <input inputMode="numeric" role="spinbutton" aria-label={'Number of ' + label}
         aria-valuenow={count} aria-valuemin={1} aria-valuemax={limit}
@@ -129,6 +123,7 @@ export function Leadership({ ranking }: { ranking: boolean }) {
   const [vendorOrder, setVendorOrder] = useState(vendorDefaults)
   const [loadedScope, setLoadedScope] = useState<Scope>()
   const [order, setOrder] = useState(initialOrder)
+  const [shrink, setShrink] = useState(false)
   const [report, setReport] = useState<Insights | Performance>()
   const [today, setToday] = useState('')
   const [error, setError] = useState('')
@@ -140,7 +135,7 @@ export function Leadership({ ranking }: { ranking: boolean }) {
     getOptions(controller.signal).then(({ data, today }) => {
       if (controller.signal.aborted) return
       setToday(today)
-      setScope(defaultScope(today, data))
+      setScope(defaultScope(data))
       setOptions(data)
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason.message)
@@ -212,7 +207,7 @@ export function Leadership({ ranking }: { ranking: boolean }) {
         onChange={names => filter({ categories: names.map(name => categoryIds[name]) })} />
       <button disabled={!options} onClick={() => {
         if (!options) return
-        setScope(defaultScope(today, options))
+        setScope(defaultScope(options))
         setOrder(initialOrder)
         setVendorOrder(vendorDefaults)
       }}>Reset filters</button>
@@ -226,12 +221,18 @@ export function Leadership({ ranking }: { ranking: boolean }) {
         : !options || !report || ranking !== ('records' in report) ? <p role="status">Loading report…</p>
         : 'records' in report ? <section>
           <div className={styles.rscHeader}>
-            <Heading tip="Value recovered ÷ (value recovered + shrink) × 100. RSCs with a zero denominator are excluded.">
-              Value Recovery %
+            <Heading tip={(shrink ? 'Value lost' : 'Value recovered') +
+              ' ÷ (value recovered + shrink) × 100. RSCs with a zero denominator are excluded.'}>
+              {shrink ? 'Shrink %' : 'Value Recovery %'}
             </Heading>
-            <RankingControls label="RSCs" order={order} change={setOrder} limit={report.records.length} />
+            <RankingControls label="RSCs" order={order} change={setOrder} limit={report.records.length}>
+              <div className={styles.metric} role="group" aria-label="RSC metric">
+                <button aria-pressed={!shrink} onClick={() => setShrink(false)}>Recovery %</button>
+                <button aria-pressed={shrink} onClick={() => setShrink(true)}>Shrink %</button>
+              </div>
+            </RankingControls>
           </div>
-          <RSCBars records={report.records.slice(0, order.count)} />
+          <RSCBars report={report} shrink={shrink} count={order.count} />
         </section> : <>
           {!report.totals && <p role="status">No inventory snapshots for this selection.</p>}
           <Cards totals={report.totals} />

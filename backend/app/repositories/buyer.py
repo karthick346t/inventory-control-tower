@@ -102,17 +102,23 @@ def has_later_version(session: Session, task_id: str, timestamp: datetime) -> bo
     return bool(session.scalar(select(query.exists())))
 
 
-def mapped_officers(session: Session, po: PurchaseOrder) -> list[ICTUser]:
-    query = (
+def officer_mappings() -> Select:
+    return (
         select(ICTUser)
         .join(RoleScreen, RoleScreen.role_id == ICTUser.role_id)
         .join(UserCategory, UserCategory.user_id == ICTUser.user_id)
         .join(UserRSC, UserRSC.user_id == ICTUser.user_id)
-        .join(Article, Article.category_id == UserCategory.category_id)
         .where(
             RoleScreen.role_name.in_(("QC Officer", "IC Officer")),
-            UserCategory.is_active.is_(True), Article.article_id == po.article_id,
-            UserRSC.rsc_number == po.rsc_number,
+            UserCategory.is_active.is_(True),
         )
+    )
+
+
+def mapped_officers(session: Session, po: PurchaseOrder) -> list[ICTUser]:
+    query = (
+        officer_mappings()
+        .join(Article, Article.category_id == UserCategory.category_id)
+        .where(Article.article_id == po.article_id, UserRSC.rsc_number == po.rsc_number)
     )
     return list(session.scalars(query).unique())

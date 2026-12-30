@@ -1,12 +1,21 @@
 import unittest
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from secrets import token_urlsafe
+from time import time
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
+from app.core.config import settings
+from app.core.security import issue
+from app.db.session import get_ict_session
+from app.main import app
 from app.features import buyer, notifications, officer
 from app.features.generation import generate_pending_tasks
 from app.features.access import AccessDenied
@@ -30,7 +39,7 @@ DAY = timedelta(days=1)
 
 class BuyerTests(unittest.TestCase):
     def setUp(self) -> None:
-        engine = create_engine("sqlite://")
+        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
         self.addCleanup(engine.dispose)
         self.session = Session(engine)
         self.session.info["subject"] = "buyer"
@@ -203,6 +212,33 @@ class BuyerTests(unittest.TestCase):
 
     def save(self, *changes: TaskChange, now: datetime = NOW) -> None:
         buyer.save_changes(self.session, TaskChanges(changes=list(changes)), lambda: now)
+
+    def test_direct_dispatch_rejects_invalid_dates_and_markdown(self) -> None:
+        item, = self.prepare_changes("dispatch")
+        self.enterContext(patch.dict(app.dependency_overrides, {get_ict_session: lambda: self.session}))
+        self.enterContext(patch.object(settings, "jwt_secret", SecretStr(token_urlsafe(48))))
+        clock = self.enterContext(patch("app.api.buyer.datetime"))
+        clock.now.return_value = NOW
+        client = TestClient(app)
+        self.addCleanup(client.close)
+        issued = int(time())
+        client.cookies.set("access_token", issue("buyer", "access", "test", issued, issued + 60))
+        client.headers["X-CSRF-Token"] = "test"
+        url = settings.api_prefix + "/buyer/task-changes"
+        form = item.model_dump(mode="json")
+        for invalid in [{"due_date": (TODAY - DAY).isoformat()}, {"due_date": (TODAY + 2 * DAY).isoformat()},
+                        {"markdown_percentage": None}, {"markdown_percentage": 0},
+                        {"markdown_percentage": 100}, {"markdown_percentage": 12.5}]:
+            with self.subTest(invalid=invalid):
+                self.assertEqual(client.post(url, json={"changes": [form | invalid]}).status_code, 422)
+        self.assertEqual(client.post(url, json={"changes": [form]}).status_code, 204)
+
+        # An existing overdue date can remain on a comment, but cannot be moved further back.
+        clock.now.return_value = NOW + DAY
+        edit = form | {"status": "Assigned", "updated_at": NOW.isoformat(), "comment": "Checked"}
+        for invalid in [{"due_date": (TODAY - DAY).isoformat()}, {"markdown_percentage": 30}]:
+            self.assertEqual(client.post(url, json={"changes": [edit | invalid]}).status_code, 422)
+        self.assertEqual(client.post(url, json={"changes": [edit]}).status_code, 204)
 
     def test_bulk_assignment_and_replay(self) -> None:
         first, second = self.prepare_changes("one", "two")

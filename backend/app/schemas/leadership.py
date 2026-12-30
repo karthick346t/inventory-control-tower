@@ -18,6 +18,8 @@ class LeadershipFilters(BaseModel):
 
 
 class FilterOptions(BaseModel):
+    default_year: int | None = None
+    default_month: int | None = None
     periods: dict[int, list[int]]
     categories: dict[str, str]
     regions: dict[str, list[str]]
@@ -73,11 +75,25 @@ class Insights(Report):
     trend: list[MonthlyTrend]
 
 
+class CurrentAllocation(BaseModel):
+    buyer: str | None
+    officer_role: str | None
+    officer: str | None
+
+
 class RSCResult(Outcome):
+    allocation: CurrentAllocation | None = None
     rsc_number: str
     as_of: date
     recovery_pct: Decimal
+    shrink_pct: Decimal
+    shrink_band: Literal["low", "medium", "high"]
+    recovery_band: Literal["low", "medium", "high"]
 
 
 class RSCPerformance(Report):
+    recovery_medium_pct: int
+    recovery_high_pct: int
+    shrink_low_max_pct: int
+    shrink_medium_max_pct: int
     records: list[RSCResult]

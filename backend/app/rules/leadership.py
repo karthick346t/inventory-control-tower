@@ -1,10 +1,31 @@
 from collections import defaultdict
+from datetime import date, timedelta
 from decimal import Decimal
+from typing import Literal
 
+from app.core.inventory_config import inventory_rules
 from app.models import LeadershipSnapshot
 from app.schemas.leadership import (
     ActionOutcome, Insights, InventoryTotals, MonthlyTrend, RSCResult, Severity,
 )
+
+
+def default_period(today: date, periods: dict[int, list[int]]) -> tuple[int | None, int | None]:
+    if inventory_rules.reporting_defaults.leadership_period == "previous_month":
+        previous = today.replace(day=1) - timedelta(days=1)
+        if previous.month in periods.get(previous.year, []):
+            return previous.year, previous.month
+    return max(((year, month) for year, months in periods.items() for month in months),
+               default=(None, None))
+
+
+def recovery_band(rate: Decimal) -> Literal["low", "medium", "high"]:
+    thresholds = inventory_rules.reporting_defaults
+    if rate >= thresholds.recovery_high_pct:
+        return "high"
+    if rate >= thresholds.recovery_medium_pct:
+        return "medium"
+    return "low"
 
 
 def percentage(value: Decimal, total: Decimal) -> Decimal | None:
@@ -81,12 +102,18 @@ def rank_rscs(rows: list[LeadershipSnapshot], ranking: str, count: int) -> list[
     for rsc, snapshots in sorted(by_rsc.items()):
         recovered = sum(row.value_recovered for row in snapshots)
         lost = sum(row.value_lost for row in snapshots)
-        rate = percentage(recovered, recovered + lost)
-        if rate is not None:
+        total = recovered + lost
+        rate = percentage(recovered, total)
+        shrink = percentage(lost, total)
+        if rate is not None and shrink is not None:
+            # Both outcomes share the denominator, so inclusive recovery floors are shrink ceilings.
+            band = recovery_band(rate)
             records.append(RSCResult(
                 rsc_number=rsc, as_of=max(row.report_date for row in snapshots),
-                recovered=recovered, lost=lost, recovery_pct=rate,
+                recovered=recovered, lost=lost, recovery_pct=rate, recovery_band=band,
+                shrink_pct=shrink, shrink_band={"high": "low", "medium": "medium", "low": "high"}[band],
             ))
+    # Highest recovery is lowest shrink, so both metrics share one ranking.
     # Stable sorting retains ascending RSC numbers for equal rates in either direction.
     records.sort(key=lambda record: record.recovery_pct, reverse=ranking == "top")
     return records[:count]

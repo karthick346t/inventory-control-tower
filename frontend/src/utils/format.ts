@@ -12,13 +12,6 @@ export function timestamp(value: string) {
   return dateLabel(value) + ' · ' + value.slice(11, 16)
 }
 
-export function defaultStart(today: string) {
-  if (!today) return ''
-  const start = new Date(today)
-  start.setUTCDate(start.getUTCDate() - 29)
-  return start.toISOString().slice(0, 10)
-}
-
 export function money(value: string | null) {
   if (value === null) return '—'
   const [whole, cents] = value.split('.')

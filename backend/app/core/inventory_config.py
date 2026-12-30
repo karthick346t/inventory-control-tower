@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal, Self
@@ -138,9 +139,25 @@ class ReallocationConfig(BaseModel):
     inclusive: StrictBool
 
 
+class ReportingDefaults(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    completed_task_days: int = Field(strict=True, gt=0)
+    leadership_period: Literal["previous_month", "latest_available"]
+    recovery_medium_pct: int = Field(strict=True, gt=0, lt=100)
+    recovery_high_pct: int = Field(strict=True, gt=0, le=100)
+
+    @model_validator(mode="after")
+    def check_bands(self) -> Self:
+        if self.recovery_medium_pct >= self.recovery_high_pct:
+            raise ValueError("Medium recovery threshold must be below high")
+        return self
+
+
 class InventoryConfig(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
 
+    reporting_defaults: ReportingDefaults
     business_clock: BusinessClock
     reallocation: ReallocationConfig
     alert: AlertThresholds
@@ -179,7 +196,9 @@ def load_inventory_config(path: Path) -> InventoryConfig:
     except yaml.YAMLError:
         raise ValueError(f"Invalid YAML in {path.name}") from None
     rules = InventoryConfig.model_validate(config)
-    ZoneInfo(rules.business_clock.local_timezone)
+    zone = ZoneInfo(rules.business_clock.local_timezone)
+    if rules.reporting_defaults.completed_task_days > datetime.now(zone).date().toordinal():
+        raise ValueError("Completed Tasks range exceeds available calendar dates")
     return rules
 
 

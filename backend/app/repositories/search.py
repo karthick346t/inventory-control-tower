@@ -46,11 +46,22 @@ def match_rank(query: str, identifier: str, name: str) -> int | None:
 
 def search_priority(
     session: Session, candidates: Select, query: str, identifier: ColumnElement,
+    *, partial_names: bool = False,
 ) -> ColumnElement:
     """Rank distinct IDs from the already scoped and filtered query."""
     matches: dict[int, list[str]] = {0: [], 1: [], 2: []}
+    term = query.strip().casefold()
     for key, name in session.execute(candidates.distinct()):
         rank = match_rank(query, key, name)
+        if rank is None and partial_names and len(term) >= 4 and term.isalpha():
+            # A short vendor search can contain a typo inside a longer word.
+            folded = name.casefold()
+            if any(
+                one_typo(term, folded[start:start + size])
+                for start in range(len(folded) - len(term) + 2)
+                for size in (len(term), len(term) + 1, len(term) - 1)
+            ):
+                rank = 2
         if rank is not None:
             matches[rank].append(key)
     return case(*[(identifier.in_(keys), rank) for rank, keys in matches.items()], else_=None)

@@ -25,3 +25,15 @@
 .pages span { margin-right: auto; }
 .pages button { font-size: 21px; line-height: 28px; width: 30px; border: 1px solid var(--border); border-radius: 5px; color: var(--green); }
 .pages button:disabled { opacity: .4; }
+
+.vendorSearch {
+  position: sticky;
+  top: 0;
+  width: calc(100% - 12px);
+  margin: 2px 6px;
+  padding: 7px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.options p { padding: 8px; color: var(--secondary); }

@@ -121,7 +121,7 @@ class VendorTests(unittest.TestCase):
                 dump_pct=5, donate_pct=5, vendor_return_pct=5,
             ),
         ])
-        for search in ("ven021", "vne012", "VN012", "northren harvest"):
+        for search in ("ven021", "vne012", "VN012", "northren harvest", "nrth", "norxth", "nortx", "notrh"):
             self.assertEqual(self.query(vendor_search=search).total, 1)
         self.assertEqual(self.query(vendor_search="VEN013").total, 0)
 

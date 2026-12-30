@@ -1,4 +1,6 @@
 export interface FilterOptions {
+  default_year: number | null
+  default_month: number | null
   periods: Record<string, number[]>
   categories: Record<string, string>
   regions: Record<string, string[]>
@@ -37,5 +39,17 @@ export interface Insights extends Report {
 }
 
 export interface Performance extends Report {
-  records: (Outcome & { rsc_number: string; as_of: string; recovery_pct: string })[]
+  recovery_medium_pct: number
+  recovery_high_pct: number
+  shrink_low_max_pct: number
+  shrink_medium_max_pct: number
+  records: (Outcome & {
+    rsc_number: string
+    as_of: string
+    allocation?: { buyer: string | null; officer_role: string | null; officer: string | null } | null
+    recovery_pct: string
+    recovery_band: 'low' | 'medium' | 'high'
+    shrink_pct: string
+    shrink_band: 'low' | 'medium' | 'high'
+  })[]
 }

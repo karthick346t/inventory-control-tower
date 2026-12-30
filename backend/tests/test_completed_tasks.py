@@ -1,5 +1,6 @@
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import patch
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -7,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.core.inventory_config import inventory_rules
 from app.features.access import AccessDenied
 from app.features.completed_tasks import list_tasks, view_task
 from app.models import (
@@ -102,6 +104,18 @@ class CompletedTasksTests(unittest.TestCase):
             page = list_tasks(self.session, TaskFilters(), TODAY, ZONE, cutoff)
             self.assertEqual(page.total, total)
             self.assertIsNone(view_task(self.session, "future-qc", TODAY, ZONE, cutoff=cutoff))
+
+    def test_inclusive_defaults_follow_business_date(self) -> None:
+        instant = datetime(2026, 12, 31, 18, 30, tzinfo=UTC).astimezone(ZONE)
+        page = list_tasks(self.session, TaskFilters(), instant.date(), ZONE, instant)
+        self.assertEqual((page.default_from_date, page.default_to_date), (date(2026, 12, 3), date(2027, 1, 1)))
+        self.version("today")
+        self.version("older", day=-1)
+        with patch.object(inventory_rules.reporting_defaults, "completed_task_days", 1):
+            self.assertEqual(self.ids(), ["today"])
+            manual = list_tasks(self.session, TaskFilters(to_date=TODAY), TODAY, ZONE)
+            self.assertEqual(manual.total, 2)
+            self.assertEqual((manual.default_from_date, manual.default_to_date), (TODAY, TODAY))
 
     def test_filters_and_calendar_boundaries(self) -> None:
         start = TODAY - timedelta(days=29)

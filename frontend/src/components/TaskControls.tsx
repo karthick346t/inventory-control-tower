@@ -67,6 +67,66 @@ export function MultiSelect<T extends string>({ label, options, selected, onChan
   </FilterDropdown>
 }
 
+interface VendorProps {
+  options: Record<string, string>
+  selected: string[]
+  change: (ids: string[]) => void
+}
+
+export function Vendors(props: VendorProps) {
+  const { selected, options } = props
+  const ids = Object.keys(options).sort((a, b) => options[a].localeCompare(options[b]))
+  const chosen = ids.filter(id => selected.includes(id))
+  const summary = chosen.length === 0 ? 'All' : chosen.length === 1
+    ? options[chosen[0]] + ' · ' + chosen[0] : chosen.length + ' selected'
+  return <FilterDropdown label="Vendor" summary={summary}>
+    <VendorOptions {...props} ids={ids} />
+  </FilterDropdown>
+}
+
+function VendorOptions({ options, selected, change, ids }: VendorProps & { ids: string[] }) {
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLowerCase()
+  const literal = ids.filter(id => id.toLowerCase().includes(query) || options[id].toLowerCase().includes(query))
+  const fuzzy = query.length < 4 ? [] : ids.filter(id =>
+    !literal.includes(id) && (oneTypo(query, id.toLowerCase()) || partialTypo(query, options[id].toLowerCase())))
+  const visible = [...literal, ...fuzzy]
+  return <>
+    <input className={styles.vendorSearch} type="search" aria-label="Search vendors by ID or name"
+      placeholder="Search ID or name" value={search} onChange={event => setSearch(event.target.value)} />
+    <label><input type="checkbox" checked={!selected.length} onChange={() => change([])} />All</label>
+    {!visible.length && <p role="status">No matching vendors</p>}
+    {visible.map(id => <label key={id}>
+      <input type="checkbox" checked={selected.includes(id)}
+        onChange={event => change(ids.filter(key => key === id ? event.target.checked : selected.includes(key)))} />
+      {options[id]} · {id}
+    </label>)}
+  </>
+}
+
+// A partial query can be one edit away from part of a longer name, e.g. gren / Greenbank.
+function partialTypo(query: string, name: string) {
+  for (let start = 0; start <= name.length - query.length + 1; start++) {
+    for (const length of [query.length, query.length + 1, query.length - 1]) {
+      if (oneTypo(query, name.slice(start, start + length))) return true
+    }
+  }
+  return false
+}
+
+// Match the server's single-edit fallback without treating nearby numeric IDs as typos.
+function oneTypo(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false
+  if (a.length > b.length) return oneTypo(b, a)
+  const digits = (value: string) => value.replace(/\D/g, '').split('').sort().join('')
+  if (digits(a) !== digits(b)) return false
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i++
+  if (a.length < b.length) return a.slice(i) === b.slice(i + 1)
+  return a.slice(i + 1) === b.slice(i + 1) ||
+    (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2))
+}
+
 export function Pagination({ data, onPage, children }: { children?: ReactNode; data: Pick<TaskPage, 'total' | 'page' | 'page_size'>; onPage: (page: number) => void }) {
   const { page, page_size, total } = data
   const last = Math.ceil(total / page_size)

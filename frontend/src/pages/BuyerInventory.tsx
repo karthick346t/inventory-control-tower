@@ -2,7 +2,7 @@ import { useNotificationTask } from '../context/NotificationNavigation'
 import { useEffect, useState } from 'react'
 import { InventoryTable } from '../components/InventoryTable'
 import { Heading, Severity, useChartTooltip } from '../components/LeadershipCharts'
-import { DeadlineButtons, FilterDropdown, MultiSelect } from '../components/TaskControls'
+import { DeadlineButtons, FilterDropdown, MultiSelect, Vendors } from '../components/TaskControls'
 import { useBuyerCategories } from '../context/BuyerCategories'
 import { getBuyerInsights, getWorklist } from '../services/buyer'
 import { actions } from '../types/completedTasks'
@@ -20,16 +20,6 @@ const defaults: WorkFilters = {
 const statuses: Status[] = ['Pending', 'Assigned', 'In Progress']
 type Drill = Pick<WorkFilters, 'rscs' | 'vendors'> & Partial<Pick<WorkFilters, 'alerts' | 'deadline'>>
 
-export function Vendors({ options, selected, change }: {
-  options: Record<string, string>; selected: string[]; change: (ids: string[]) => void
-}) {
-  const ids = Object.keys(options).sort((a, b) => options[a].localeCompare(options[b]))
-  const label = (id: string) => options[id] + ' · ' + id
-  return <MultiSelect label="Vendor" options={ids.map(label)}
-    selected={selected.filter(id => options[id]).map(label)}
-    onChange={names => change(ids.filter(id => names.includes(label(id))))} />
-}
-
 function Metric({ title, value, tip }: { title: string; value: string | number; tip: string }) {
   return <section><Heading kpi tip={tip}>{title}</Heading><strong>{value}</strong></section>
 }
@@ -41,7 +31,7 @@ function Insights({ data, scope, change, drill }: {
   const { target, tooltip } = useChartTooltip()
   const vendors = scope.vendors
   return <div className={leadership.content + ' ' + styles.dashboard}>
-    <div className={charts.cards + ' ' + styles.pair}>
+    <div className={styles.pair}>
       <Metric title="Total Cost at Risk" value={money(data.at_risk)} tip="Remaining Medium and High inventory cost in CAD." />
       <Metric title="Total Inventory Cost" value={money(data.inventory)} tip="Remaining Low, Medium and High inventory cost in CAD." />
     </div>

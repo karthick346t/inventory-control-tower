@@ -6,14 +6,13 @@
 .cards h2 { min-height: 20px; font-size: 14px; font-weight: 500; color: var(--subheading); margin-bottom: 5px; }
 .cards strong { font-size: clamp(22px, 2vw, 32px); }
 .cards section:nth-child(2), .cards section:nth-child(3) { color: #c9584d; }
-.cards section:last-child { color: var(--green); }
 .pie svg { display: block; width: 100%; }
 .pie circle:is(:hover,:focus) { filter: brightness(1.22); cursor: help; }
 .pie .detail { display: block; bottom: 100%; left: 50%; transform: translateX(-50%); pointer-events: none; text-align: center; }
 .pie { position: relative; width: 160px; margin: 6px auto 20px; }
 .slice { display: grid; grid-template-columns: 1fr auto; margin: 14px 4%; font-size: 13px; }
 .slice b { text-align: right; }
-.slice i, .legend i { display: inline-block; width: 10px; height: 10px; background: currentColor; border-radius: 2px; margin-right: 7px; }
+.slice i, .legend i, .detail i, .cursorTip i { display: inline-block; width: 10px; height: 10px; background: currentColor; border-radius: 2px; margin-right: 7px; }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 30px; font-size: 12px; color: var(--secondary); margin: 12px 0; }
 .scroll { overflow-x: auto; }
 .trend { display: block; width: 100%; min-width: 540px; height: 255px; font-size: 12px; fill: var(--secondary); }
@@ -28,6 +27,29 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+.cursorTip:has(.rscTip) { background: white; border-radius: var(--radius); padding: 12px 14px; }
+.rscTip {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 18px;
+  width: 260px;
+  max-width: calc(100vw - 46px);
+}
+.rscTip > span { display: flex; align-items: center; gap: 6px; }
+.rscTip .recovered { color: var(--green); }
+.rscTip .shrink { color: var(--red); }
+.rscTip span:is(.recovered, .shrink)::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .7;
+}
+.rscTip strong { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.rscTip .allocation { grid-column: 1 / -1; text-align: left; border-top: 1px solid var(--border); margin-top: 3px; padding-top: 9px; }
+.allocation ~ span:has(svg) { color: var(--secondary); }
+.allocation ~ span:not(:has(svg)) { justify-content: end; text-align: right; font-weight: 500; }
 .bars { display: flex; justify-content: space-around; height: 210px; margin: 36px 0 52px; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px 25%); }
 .bars > div { display: flex; flex-direction: column; align-items: center; justify-content: end; position: relative; flex: 1; cursor: help; }
 .bars > div > div { width: min(72%, 74px); background: #287d58; color: white; display: grid; place-items: center; font-size: 12px; overflow: hidden; }

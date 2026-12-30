@@ -1,4 +1,9 @@
 version: 4
+reporting_defaults:
+  completed_task_days: 30
+  leadership_period: previous_month
+  recovery_medium_pct: 60
+  recovery_high_pct: 80
 business_clock:
   local_timezone: Asia/Kolkata
   production_timezone_source: rsc

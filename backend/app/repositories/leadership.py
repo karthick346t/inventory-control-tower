@@ -3,7 +3,9 @@ from datetime import date
 from sqlalchemy import Select, extract, select
 from sqlalchemy.orm import Session, aliased
 
-from app.models import Category, LeadershipSnapshot, UserRSC, VendorPerformance
+from app.models import Category, ICTUser, LeadershipSnapshot, RoleScreen, UserCategory, UserRSC, VendorPerformance
+from app.repositories.buyer import officer_mappings
+from app.repositories.generation import permanent_buyers
 from app.repositories.reporting import snapshot_rank
 from app.schemas.leadership import FilterOptions, LeadershipFilters
 
@@ -36,6 +38,28 @@ def filter_options(session: Session, today: date) -> FilterOptions:
 
 def network_vendor_rscs(today: date) -> Select:
     return select(VendorPerformance.rsc_number).where(VendorPerformance.date <= today).distinct()
+
+
+def allocation_candidates(
+    session: Session, category: str, rscs: list[str],
+) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]], set[str]]:
+    buyers: dict[str, dict[str, str]] = {}
+    officers: dict[str, dict[str, str]] = {}
+    roles: set[str] = set()
+    owners = permanent_buyers().add_columns(ICTUser.user_name).where(
+        ICTUser.category_id == category, UserRSC.rsc_number.in_(rscs),
+    )
+    for _, rsc, user_id, name in session.execute(owners):
+        buyers.setdefault(rsc, {})[user_id] = name
+
+    # Keep the category role even when a particular RSC has no officer.
+    mappings = officer_mappings().with_only_columns(
+        UserRSC.rsc_number, ICTUser.user_id, ICTUser.user_name, RoleScreen.role_name,
+    ).select_from(ICTUser).where(UserCategory.category_id == category).distinct()
+    for rsc, user_id, name, role in session.execute(mappings):
+        roles.add(role)
+        officers.setdefault(rsc, {})[user_id] = name
+    return buyers, officers, roles
 
 
 def latest_snapshots(today: date, filters: LeadershipFilters) -> Select:

@@ -5,7 +5,7 @@ import { Alert, MultiSelect, Pagination } from '../components/TaskControls'
 import { ViewTask } from '../components/ViewTask'
 import { getTasks } from '../services/completedTasks'
 import { alerts, actions, type TaskPage, type TaskQuery } from '../types/completedTasks'
-import { actionLabel, dateLabel, defaultStart, money } from '../utils/format'
+import { actionLabel, dateLabel, money } from '../utils/format'
 import styles from './CompletedTasks.module.css'
 
 const defaults: TaskQuery = {
@@ -41,7 +41,6 @@ export function CompletedTasks() {
   const [query, setQuery] = useState<TaskQuery>(defaults)
   const [search, setSearch] = useState('')
   const [rscOptions, setRscOptions] = useState<string[]>([])
-  const [today, setToday] = useState('')
   const [data, setData] = useState<TaskPage>()
   const [error, setError] = useState('')
   const [taskId, setTaskId] = useState('')
@@ -69,7 +68,6 @@ export function CompletedTasks() {
       if (controller.signal.aborted) return
       setRscOptions(result.data.rsc_options)
       setData(result.data)
-      setToday(result.today)
     }).catch(reason => {
       if (!controller.signal.aborted) {
         setError(reason instanceof TypeError ? 'Could not connect to the server.' : reason.message)
@@ -79,8 +77,8 @@ export function CompletedTasks() {
   }, [query, invalid, pendingSearch, selected, ready])
 
   // Leave both dates out of the first request so FastAPI chooses the business day.
-  const from = query.from || defaultStart(today)
-  const to = query.to || today
+  const from = query.from || data?.default_from_date || ''
+  const to = query.to || data?.default_to_date || ''
   function filter(changes: Partial<TaskQuery>) {
     setQuery(current => ({ ...current, page: 1, ...changes }))
   }

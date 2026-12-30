@@ -49,6 +49,8 @@ class CompletedTask(BaseModel):
 
 
 class TaskPage(BaseModel):
+    default_from_date: date
+    default_to_date: date
     rsc_options: list[str]
     records: list[CompletedTask]
     total: int

@@ -29,6 +29,8 @@ interface CompletedTask {
 }
 
 export interface TaskPage {
+  default_from_date: string
+  default_to_date: string
   rsc_options: string[]
   records: CompletedTask[]
   total: number

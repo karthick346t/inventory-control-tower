@@ -15,6 +15,10 @@
 .controls, .rscHeader, .vendorOrder { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rscHeader, .vendorOrder { justify-content: space-between; }
 .controls { align-items: end; }
+.metric { display: flex; }
+.metric button { padding: 0 10px; }
+.metric button:first-child { border-radius: 5px 0 0 5px; }
+.metric button:last-child { border-radius: 0 5px 5px 0; border-left: 0; }
 .controls label { color: var(--subheading); font-size: 11px; text-transform: uppercase; font-weight: 600; }
 
 .controls button, .controls input { border: 1px solid var(--border); height: 34px; border-radius: 5px; color: var(--green); min-width: 75px; text-transform: capitalize; }

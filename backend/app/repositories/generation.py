@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import date
 
-from sqlalchemy import Row, select, text
+from sqlalchemy import Row, Select, select, text
 from sqlalchemy.orm import Session
 
 from app.models import Article, ICTUser, PurchaseOrder, RoleScreen, TaskVersion, UserRSC
@@ -32,9 +32,8 @@ def history(session: Session) -> list[TaskVersion]:
     return list(session.scalars(select(task).order_by(task.updated_at.desc())))
 
 
-def permanent_buyer_routes(session: Session) -> dict[tuple[str, str, str], set[str]]:
-    routes = defaultdict(set)
-    query = (
+def permanent_buyers() -> Select:
+    return (
         select(ICTUser.category_id, UserRSC.rsc_number, ICTUser.user_id)
         .join_from(ICTUser, UserRSC, UserRSC.user_id == ICTUser.user_id)
         .where(
@@ -42,7 +41,11 @@ def permanent_buyer_routes(session: Session) -> dict[tuple[str, str, str], set[s
             ICTUser.category_id.is_not(None),
         )
     )
-    for category, rsc, user in session.execute(query):
+
+
+def permanent_buyer_routes(session: Session) -> dict[tuple[str, str, str], set[str]]:
+    routes = defaultdict(set)
+    for category, rsc, user in session.execute(permanent_buyers()):
         routes[category, rsc, "buyer"].add(user)
     return routes
 

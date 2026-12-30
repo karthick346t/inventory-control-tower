@@ -62,7 +62,7 @@ def vendor_page(
     page = select(grouped, score)
     relevance = []
     if filters.vendor_search:
-        priority = search_priority(session, query, filters.vendor_search, metrics.vendor_id)
+        priority = search_priority(session, query, filters.vendor_search, metrics.vendor_id, partial_names=True)
         page = page.where(priority.is_not(None))
         relevance.append(priority)
     total = session.scalar(select(func.count()).select_from(page.subquery()))

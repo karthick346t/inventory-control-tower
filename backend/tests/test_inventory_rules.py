@@ -182,6 +182,13 @@ class VendorRuleTests(unittest.TestCase):
 
     def test_invalid_settings_rejected(self) -> None:
         for path, value in (
+            (("reporting_defaults", "completed_task_days"), 0),
+            (("reporting_defaults", "completed_task_days"), 1.5),
+            (("reporting_defaults", "leadership_period"), "unknown"),
+            (("reporting_defaults", "recovery_medium_pct"), 80),
+            (("reporting_defaults", "recovery_high_pct"), 59),
+            (("reporting_defaults", "recovery_high_pct"), 101),
+            (("reporting_defaults", "recovery_medium_pct"), -1),
             (("task", "due_dates", "Donate", "latest_days"), 0),
             (("task", "due_dates", "Dump", "suggestion_days"), 5),
             (("delivery", "minimum_score"), 101),

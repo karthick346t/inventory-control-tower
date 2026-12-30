@@ -1,9 +1,10 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import RowMapping, Select
 from sqlalchemy.orm import Session
 
+from app.core.inventory_config import inventory_rules
 from app.features.access import TASK_ROLES, AccessDenied, current_user, require_screen
 from app.repositories.access import assigned_rscs
 from app.schemas.auth import Screen
@@ -25,10 +26,14 @@ def scoped_query(session: Session, today: date, zone: ZoneInfo, task_id: str | N
 def list_tasks(session: Session, filters: TaskFilters, today: date, zone: ZoneInfo,
                cutoff: datetime | None = None) -> TaskPage:
     query = scoped_query(session, today, zone, categories=filters.categories, cutoff=cutoff)
-    rows, total = repository.task_page(session, query, filters, today)
+    days = inventory_rules.reporting_defaults.completed_task_days
+    start = today - timedelta(days=days - 1)
+    if filters.from_date is None and filters.to_date is None:
+        filters = filters.model_copy(update={"from_date": start, "to_date": today})
+    rows, total = repository.task_page(session, query, filters)
     options = session.scalars(assigned_rscs(current_user(session).user_id))
     return TaskPage(
-        rsc_options=sorted(options),
+        default_from_date=start, default_to_date=today, rsc_options=sorted(options),
         records=[CompletedTask.model_validate(row) for row in rows],
         total=total, page=filters.page, page_size=filters.page_size,
     )
