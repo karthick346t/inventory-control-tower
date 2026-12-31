@@ -17,6 +17,52 @@ class LeadershipFilters(BaseModel):
     rscs: list[ScopeKey] = Field(default_factory=list)
 
 
+class AssistantFilters(LeadershipFilters):
+    year: int = Field(ge=1, le=9999)
+    categories: list[ScopeKey] = Field(default_factory=list, max_length=100)
+    regions: list[ScopeKey] = Field(default_factory=list, max_length=100)
+    rscs: list[ScopeKey] = Field(default_factory=list, max_length=100)
+
+
+AssistantTopic = Literal["summary", "risk", "financial", "actions", "rsc", "category", "vendor", "trend"]
+AssistantStyle = Literal["direct", "summary", "simple", "explain", "recommend", "brief"]
+
+
+class SemanticIntent(BaseModel):
+    """Only the server can supply identifiers, ranking and reporting filters."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    topic: AssistantTopic | Literal["previous", "unsupported"]
+    style: AssistantStyle
+
+
+class AssistantIntent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    topic: AssistantTopic
+    dashboard: AssistantFilters | None = Field(None, exclude_if=lambda value: value is None)
+    scope: AssistantFilters | None = Field(None, exclude_if=lambda value: value is None)
+    style: AssistantStyle = "direct"
+    bottom: bool = False
+    ids: list[ScopeKey] = Field(default_factory=list, max_length=5)
+    limit: int = Field(5, ge=1, le=10)
+
+
+class AssistantQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    question: str = Field(min_length=1, max_length=500)
+    filters: AssistantFilters
+    history: list[AssistantIntent] = Field(default_factory=list, max_length=4)
+
+
+class AssistantAnswer(BaseModel):
+    answer: str
+    scope_label: str | None = None
+    intent: AssistantIntent | None = None
+
+
 class FilterOptions(BaseModel):
     default_year: int | None = None
     default_month: int | None = None

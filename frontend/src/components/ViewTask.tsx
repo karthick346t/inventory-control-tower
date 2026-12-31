@@ -1,5 +1,6 @@
 import { TaskId } from './TaskId'
 import { useBuyerCategories } from '../context/BuyerCategories'
+import { TaskComment, taskComments } from './TaskComments'
 import { useExecution } from './OfficerReview'
 import { TaskFields, useTaskSave } from './TaskReview'
 import { getOfficerTask, getOpenTask } from '../services/buyer'
@@ -181,8 +182,9 @@ export function ViewTask({ taskId, onClose, openTask = false, refresh }: { refre
                     aria-pressed={complete} onClick={() => setComplete(true)}>Completed</button>
                 </div>
               </div>
-              <label>Add comment {start ? '(optional)' : '(required)'}
-                <textarea rows={3} name="comment" maxLength={500} required={!start} />
+              <label>Add comment (optional)
+                <TaskComment name="comment" rows={3}
+                  defaultComment={start ? taskComments.start : complete ? taskComments.complete : taskComments.progress} />
               </label>
             </fieldset>
           </Details>

@@ -86,15 +86,11 @@ def edited_version(
             raise ValueError("Officers can only comment")
     if comment and len(comment) > TaskVersion.comment.type.length:
         raise ValueError("Comment exceeds the task comment limit")
-    if not (comment and comment.strip()) and replacement is None and due_date is None:
-        raise ValueError("No edit supplied")
 
     action = current.action_type
     if action not in rules.buyer_action.options:
         raise ValueError("Unknown assigned action")
     if replacement is not None:
-        if not (comment and comment.strip()):
-            raise ValueError("Add a comment explaining the action replacement.")
         allowed = eligible_actions(po, current.alert_type, today, rules)
         if replacement not in allowed or action in actions_in_window(po, today, rules):
             raise ValueError("Only an invalid action can be replaced with an eligible action")
@@ -166,8 +162,6 @@ def officer_version(
     current: TaskVersion, po: PurchaseOrder, change: OfficerChange, officer: str, role: str, now: datetime,
     owner: str,
 ) -> TaskVersion:
-    if current.status == "In Progress" and not change.comment:
-        raise ValueError("A comment is required for an In Progress task.")
     if current.status == change.target:
         version = edited_version(
             current, po, actor_id=officer, role=role,

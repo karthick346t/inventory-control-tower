@@ -19,7 +19,8 @@
 .deadlines > div { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; border: 1px solid var(--border); padding: 8px; border-radius: var(--radius); }
 .deadlines h3 { grid-column: 1/-1; font-size: 16px; }
 .deadlines button { padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius); text-align: left; font-size: 13px; overflow-wrap: anywhere; }
-.deadlines :is(strong,b) { display: block; margin-top: 3px; font-size: 15px; }
+.deadlines button strong { font-weight: 700; }
+.deadlines button span { display: block; margin-top: 3px; font-size: 15px; font-weight: 400; }
 .deadlines button:hover, .risk button:hover, .quick button:hover { background: var(--background); }
 .dashboard.dashboard { gap: 10px; }
 .dashboard section, .metrics section { padding: 9px 14px; }

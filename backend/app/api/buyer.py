@@ -7,9 +7,10 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_ict_session
-from app.features import buyer
+from app.features import ai_feedback, buyer, buyer_reasoning
 from app.schemas.buyer import (
-    BuyerInsights, OpenTask, ReviewRequest, Scope, TaskChanges, TaskReview, Worklist, WorklistFilters,
+    BuyerFeedback, BuyerInsights, BuyerReasoning, OpenTask, ReasoningRequest, ReviewRequest,
+    Scope, TaskChanges, TaskReview, Worklist, WorklistFilters,
 )
 
 router = APIRouter(prefix="/buyer", tags=["Buyer"])
@@ -64,6 +65,16 @@ def details(
 @router.post("/review")
 def review(session: WorkspaceSession, now: Instant, selection: ReviewRequest) -> TaskReview:
     return buyer.review(session, now, selection)
+
+
+@router.post("/reasoning")
+async def reasoning(session: WorkspaceSession, now: Instant, selection: ReasoningRequest) -> BuyerReasoning:
+    return await buyer_reasoning.explain(session, now, selection)
+
+
+@router.post("/feedback", status_code=204)
+def feedback(session: WorkspaceSession, now: Instant, submission: BuyerFeedback) -> None:
+    ai_feedback.submit_feedback(session, now, submission)
 
 
 @router.post("/task-changes", status_code=204)

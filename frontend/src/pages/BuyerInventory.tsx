@@ -55,15 +55,15 @@ function Insights({ data, scope, change, drill }: {
       </div>} onSelect={alert => drill({ alerts: [alert], rscs: scope.rscs, vendors })} />
     </div>
     <section>
-      <h2>RSC Task Deadlines</h2>
+      <h2>Officer Task Deadlines</h2>
       <div className={styles.deadlines}>{data.distribution.map(group =>
         <div key={group.rsc}><h3>{group.rsc}</h3>
           {(['overdue', 'today'] as const).map(key => <button key={key}
             aria-label={group.rsc + (key === 'today' ? ' Due Today' : ' Overdue')}
             onClick={() => drill({ rscs: [group.rsc], vendors, deadline: key })}>
-            {key === 'today' ? 'Due Today' : 'Overdue'}
-            <b>{group[key].count} {group[key].count === 1 ? 'task' : 'tasks'}</b>
-            <strong>{money(group[key].cost)}</strong>
+            <strong>{key === 'today' ? 'Due Today' : 'Overdue'}</strong>
+            <span>No. of Tasks: {group[key].count}</span>
+            <span>Cost at Risk: {money(group[key].cost)}</span>
           </button>)}
         </div>)}</div>
     </section>
@@ -214,7 +214,7 @@ export function BuyerInventory({ actionTab }: { actionTab: boolean }) {
           <div className={charts.cards}>
             <Metric title="Total Value at Risk" value={money(list.at_risk)} tip="Total cost across matching open tasks." />
             <Metric title="High-risk Alerts" value={list.critical} tip="High-alert PO lines in this worklist." />
-            <Metric title="Pending Actions" value={list.pending} tip="Pending tasks awaiting dispatch." />
+            <Metric title="Pending Actions" value={list.pending} tip="Pending, Assigned and In Progress tasks across all statuses." />
             <Metric title="Value at Risk within 7 Days" value={money(list.projected)}
               tip="Current Medium and High inventory cost with stop-sell dates from today through the next six days. Ignores Overdue and Due Today." />
           </div>

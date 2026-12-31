@@ -1,11 +1,12 @@
 import { useToast } from './Toast'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useBuyerCategories } from '../context/BuyerCategories'
-import { reviewTasks, saveTasks, TaskConflict } from '../services/buyer'
-import type { ReviewItem, TaskChange } from '../types/buyer'
+import { getReasoning, reviewTasks, saveTasks, submitFeedback, TaskConflict } from '../services/buyer'
+import type { BuyerReasoning, ReviewItem, TaskChange } from '../types/buyer'
 import { createPortal } from 'react-dom'
 import { actions, type Action } from '../types/completedTasks'
 import { dateLabel, money } from '../utils/format'
+import { CommonComment, TaskComment, taskComments } from './TaskComments'
 import { Alert } from './TaskControls'
 import styles from './ViewTask.module.css'
 
@@ -29,8 +30,8 @@ export function TaskFields({ task }: { task: ReviewItem }) {
       {overdue && <small>Leave blank to keep overdue date.</small>}
     </label>}
     {locked && !dates && <strong role="alert">Confirmed action unavailable. Review required.</strong>}
-    <label>Add comment{revise && ' (required)'}
-      <textarea name="comment" maxLength={500} required={revise} rows={2} />
+    <label>Add comment (optional)
+      <TaskComment name="comment" defaultComment={taskComments.edit} rows={2} />
     </label>
   </fieldset>
 }
@@ -75,9 +76,12 @@ export function useTaskSave() {
 export function TaskReview({ ids, close, refresh, remove }: { ids: string[]; remove: (id: string) => void; close: () => void; refresh: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const { selected } = useBuyerCategories()
+  const bulk = ids.length > 1
+  const [common, setCommon] = useState(taskComments.assign)
   const [removing, setRemoving] = useState(false)
   const [total, setTotal] = useState('')
   const [tasks, setTasks] = useState<ReviewItem[]>([])
+  const [reasoning, setReasoning] = useState<Record<string, BuyerReasoning | null>>({})
   const [error, setError] = useState('')
   const { saving, message, submit } = useTaskSave()
   useEffect(() => {
@@ -88,10 +92,23 @@ export function TaskReview({ ids, close, refresh, remove }: { ids: string[]; rem
   useEffect(() => {
     const controller = new AbortController()
     setTasks([])
+    setReasoning({})
     reviewTasks(ids, selected, controller.signal).then(result => {
       if (controller.signal.aborted) return
       setTotal(result.total)
       setTasks(result.items)
+      // Share one queue per review so a bulk selection cannot flood the provider.
+      const pending = result.items.values()
+      async function loadNext() {
+        for (const task of pending) {
+          if (controller.signal.aborted) return
+          const explanation = await getReasoning(task, controller.signal).catch(() => null)
+          if (controller.signal.aborted) return
+          setReasoning(current => ({ ...current, [task.item.task_id]: explanation }))
+        }
+      }
+      void loadNext()
+      void loadNext()
     }).catch(() => {
       if (!controller.signal.aborted) setError('Selection unavailable. Close and review the worklist again.')
     })
@@ -132,13 +149,17 @@ export function TaskReview({ ids, close, refresh, remove }: { ids: string[]; rem
             'Due date', 'Qty', 'RSC', 'Vendor name', 'PO ID', 'Officer & ID', 'Action', ''].map(label =>
             <th key={label}>{label}</th>)}</tr></thead>
           {tasks.map(task => <ReviewRow key={task.item.task_id} task={task} busy={saving || removing}
+            common={common} bulk={bulk} reasoning={reasoning[task.item.task_id]}
             remove={() => removeTask(task.item.task_id)} />)}
         </table></div>
         <footer className={styles.actions}>
           <strong>Value at risk {money(total)}</strong>
+          {bulk && <CommonComment value={common} change={setCommon} />}
           <span role="status">{message}</span>
-          <button type="button" disabled={saving || removing} onClick={close}>Cancel</button>
-          <button disabled={saving || removing || tasks.some(task => !task.officer_id)}>Approve selected</button>
+          <div className={styles.reviewButtons}>
+            <button type="button" disabled={saving || removing} onClick={close}>Cancel</button>
+            <button disabled={saving || removing || tasks.some(task => !task.officer_id)}>Approve selected</button>
+          </div>
         </footer>
       </form>}
   </dialog>
@@ -166,11 +187,15 @@ function MarkdownInput({ task, value, change }: {
   </label>
 }
 
-function ReviewRow({ task, busy, remove }: { task: ReviewItem; busy: boolean; remove: () => void }) {
+function ReviewRow({ task, reasoning, busy, remove, common, bulk }: {
+  common: string; bulk: boolean
+  task: ReviewItem; reasoning?: BuyerReasoning | null; busy: boolean; remove: () => void
+}) {
   const row = task.item
   const [action, setAction] = useState(task.recommended)
   const [percentage, setPercentage] = useState('')
   const [editing, setEditing] = useState(false)
+  const [feedbackSent, setFeedbackSent] = useState(false)
   const due = useRef<HTMLInputElement>(null)
   const dates = action ? task.available[action] : undefined
 
@@ -194,25 +219,32 @@ function ReviewRow({ task, busy, remove }: { task: ReviewItem; busy: boolean; re
         <button className={styles.choice} type="button" disabled={busy} onClick={() => setEditing(true)}>
           {action ?? 'Select action'}
         </button>
-        {editing && <Recommendation task={task} current={action} percentage={percentage} save={apply} close={() => setEditing(false)} />}
+        {editing && <Recommendation task={task} current={action} percentage={percentage}
+          reasoning={reasoning} feedbackSent={feedbackSent} markSent={() => setFeedbackSent(true)}
+          save={apply} close={() => setEditing(false)} />}
       </td>
       <td><RemoveTask id={row.task_id} busy={busy} remove={remove} /></td>
     </tr>
     <tr><td colSpan={14}>
       <div className={styles.fields}>
         {action === 'Markdown' && <MarkdownInput task={task} value={percentage} change={setPercentage} />}
-        <label>Instruction<textarea name="comment" maxLength={500} rows={1} /></label>
+        <label>Instruction (optional)<TaskComment name="comment" defaultComment={common} bulk={bulk} /></label>
       </div>
     </td></tr>
   </tbody>
 }
 
-function Recommendation({ task, current, percentage, save, close }: {
+function Recommendation({ task, current, percentage, reasoning, feedbackSent, markSent, save, close }: {
   task: ReviewItem; current: Action | null; percentage: string; save: (action: Action, value: string) => void; close: () => void
+  reasoning?: BuyerReasoning | null; feedbackSent: boolean; markSent: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [choice, choose] = useState(current)
   const [draft, setDraft] = useState(percentage)
+  const [feedback, setFeedback] = useState('')
+  const [sending, setSending] = useState(false)
+  const notify = useToast()
+  const receipt = reasoning?.status === 'generated' && !feedbackSent ? reasoning.receipt : null
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
@@ -220,28 +252,50 @@ function Recommendation({ task, current, percentage, save, close }: {
   }, [])
 
   return createPortal(<dialog ref={dialog} className={styles.dialog + ' ' + styles.recommendation}
-    onClose={close} aria-label="Action Recommendation">
-    <header><h2>Action Recommendation</h2><button type="button" aria-label="Close recommendation" onClick={close}>×</button></header>
-    <form onSubmit={event => {
+    onClose={close} onCancel={event => { if (sending) event.preventDefault() }} aria-label="Action Recommendation">
+    <header><h2>Action Recommendation</h2><button type="button" disabled={sending} aria-label="Close recommendation" onClick={close}>×</button></header>
+    <form onSubmit={async event => {
       event.preventDefault()
       event.stopPropagation()
-      if (choice && task.available[choice]) save(choice, draft)
+      if (sending || !choice || !task.available[choice]) return
+      if (receipt && feedback.trim()) {
+        setSending(true)
+        try {
+          await submitFeedback(receipt, feedback.trim())
+          markSent()
+        } catch {
+          notify('Feedback save could not be confirmed. Your action is still in review.', 'error')
+        }
+      }
+      save(choice, draft)
     }}>
       <div className={styles.body}>
-        <section><h3>AI reasoning</h3></section>
+        <section>
+          <h3>AI reasoning</h3>
+          <p role="status">
+            {reasoning === undefined ? 'Preparing explanation…'
+              : reasoning?.status === 'timeout' ? 'AI timed out. '
+              : reasoning?.status !== 'generated' ? 'AI unavailable. ' : ''}
+            {reasoning?.explanation}
+          </p>
+          <label>Feedback (optional)
+            <textarea rows={3} autoComplete="off" maxLength={500} disabled={!receipt || sending}
+              placeholder={feedbackSent ? 'Feedback saved' : undefined}
+              value={feedback} onChange={event => setFeedback(event.target.value)} />
+          </label>
+        </section>
         <div role="group" aria-label="Action">
           {actions.map(action => <button key={action} type="button" className={styles.choice}
-            aria-pressed={choice === action} disabled={!task.available[action]} onClick={() => choose(action)}>
+            aria-pressed={choice === action} disabled={sending || !task.available[action]} onClick={() => choose(action)}>
             {action}
           </button>)}
         </div>
         {choice === 'Markdown' && <MarkdownInput task={task} value={draft} change={setDraft} />}
-        <label>Feedback (optional)<textarea rows={3} autoComplete="off" /></label>
       </div>
       <footer className={styles.actions}>
         <span />
-        <button type="button" onClick={close}>Close</button>
-        <button type="submit" disabled={!choice || !task.available[choice]}>
+        <button type="button" disabled={sending} onClick={close}>Close</button>
+        <button type="submit" disabled={sending || !choice || !task.available[choice]}>
           Save changes
         </button>
       </footer>

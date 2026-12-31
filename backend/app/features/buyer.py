@@ -65,12 +65,20 @@ def worklist(session: Session, now: datetime, filters: WorklistFilters) -> Workl
     user = buyer_id(session)
     today = now.date()
     items = []
+    without_status = filters.model_copy(update={"statuses": []})
     for po, article, vendor, task in buyer.inventory(session, user, now, filters, filters.task_id, require_task=True):
         item = work_item(po, article, vendor, task, today)
-        if item and matches(item, filters, today):
+        if item and matches(item, without_status, today):
             items.append(item)
-    if filters.search:
-        items = search_items(items, filters.search)
+    # Search prefers literal matches, so apply it within each population independently.
+    outstanding = search_items(items, filters.search) if filters.search else items
+    pending = sum(matches_deadline(item, filters, today) for item in outstanding)
+    if filters.statuses:
+        items = [item for item in items if item.status in filters.statuses]
+        if filters.search:
+            items = search_items(items, filters.search)
+    else:
+        items = outstanding
     projected = projected_loss(items, today)
     items = [item for item in items if matches_deadline(item, filters, today)]
     items.sort(key=worklist_order)
@@ -78,7 +86,7 @@ def worklist(session: Session, now: datetime, filters: WorklistFilters) -> Workl
     pending_ids = [item.task_id for item in items if item.status == "Pending"]
     return Worklist(
         records=items[start:start + filters.page_size], total=len(items), page=filters.page,
-        page_size=filters.page_size, pending_ids=pending_ids, pending=len(pending_ids),
+        page_size=filters.page_size, pending_ids=pending_ids, pending=pending,
         critical=sum(item.alert == "High" for item in items),
         at_risk=sum((item.cost for item in items), Decimal(0)), projected=projected,
         rscs=sorted(session.scalars(assigned_rscs(user))),

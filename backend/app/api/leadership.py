@@ -7,7 +7,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_ict_session
-from app.features import leadership
+from app.features import leadership, leadership_assistant
+from app.schemas.leadership import AssistantAnswer, AssistantQuestion
 from app.schemas.leadership import FilterOptions, Insights, LeadershipFilters, RankingFilters, RSCPerformance
 from app.schemas.vendor_performance import VendorFilters, VendorPage
 
@@ -19,6 +20,16 @@ def reporting_session(session: Annotated[Session, Depends(get_ict_session)]) -> 
         yield session
     except SQLAlchemyError:
         raise HTTPException(503, "Leadership temporarily unavailable") from None
+
+
+@router.post("/assistant")
+async def assistant(
+    request: Request,
+    question: AssistantQuestion,
+    session: Annotated[Session, Depends(reporting_session)],
+) -> AssistantAnswer:
+    today = datetime.now(request.app.state.business_timezone).date()
+    return await leadership_assistant.answer(session, today, question)
 
 
 @router.get("/options")

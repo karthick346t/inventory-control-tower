@@ -63,6 +63,13 @@ export interface Worklist extends Options {
   projected: string
 }
 
+export interface BuyerReasoning {
+  recommended: Action
+  explanation: string
+  status: 'generated' | 'unavailable' | 'timeout'
+  receipt: string | null
+}
+
 export interface ReviewItem {
   item: WorkItem
   updated_at: string

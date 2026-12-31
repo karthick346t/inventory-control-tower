@@ -53,3 +53,19 @@ export interface Performance extends Report {
     shrink_band: 'low' | 'medium' | 'high'
   })[]
 }
+
+export interface AssistantIntent {
+  dashboard?: Scope
+  scope?: Scope
+  topic: 'summary' | 'risk' | 'financial' | 'actions' | 'rsc' | 'category' | 'vendor' | 'trend'
+  style?: 'direct' | 'summary' | 'simple' | 'explain' | 'recommend' | 'brief'
+  bottom: boolean
+  ids: string[]
+  limit: number
+}
+
+export interface AssistantAnswer {
+  scope_label?: string | null
+  answer: string
+  intent: AssistantIntent | null
+}

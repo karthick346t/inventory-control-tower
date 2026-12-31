@@ -5,6 +5,7 @@ export interface Profile {
   role: string
   categories: Record<string, string>
   rscs: string[]
+  regions: string[]
 }
 
 export interface Owner { user_id: string; name: string }

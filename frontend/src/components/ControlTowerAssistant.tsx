@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Insights, Scope } from '../types/leadership'
-import { dateLabel, money } from '../utils/format'
+import type { AssistantIntent, Insights, Scope } from '../types/leadership'
+import { askAssistant } from '../services/leadership'
 import { months } from './LeadershipCharts'
 import { Icon } from './Workspace'
 import styles from './ControlTowerAssistant.module.css'
@@ -20,25 +20,17 @@ interface Exchange {
 
 const prompt = 'Summarise this view'
 
-function summary(report: Insights) {
-  const totals = report.totals
-  if (!totals) return 'No inventory snapshots match these filters.'
-  return [
-    'Total inventory: ' + money(totals.total_inventory),
-    'Critical inventory: ' + money(totals.critical_inventory),
-    'Shrink: ' + money(totals.lost),
-    'Value recovered: ' + money(totals.recovered),
-    'CAD · Latest snapshot ' + dateLabel(report.as_of ?? ''),
-  ].join('\n')
-}
-
 export function ControlTowerAssistant({ scope, categories, report, error }: AssistantProps) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState<Exchange[]>([])
+  const [pending, setPending] = useState('')
+  const controller = useRef<AbortController | null>(null)
+  const history = useRef<AssistantIntent[]>([])
   const log = useRef<HTMLDivElement>(null)
   const launcher = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const disabled = !report || !scope.year || !!pending
   const context = [
     scope.month ? months[scope.month - 1] : 'All months', scope.year,
     scope.regions.join(', ') || 'All regions',
@@ -48,18 +40,38 @@ export function ControlTowerAssistant({ scope, categories, report, error }: Assi
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [messages, open])
+  }, [messages, pending, open])
 
-  function send(question: string) {
-    if (!question) return
-    const summarise = /^summari[sz]e this view[.!?]?$/i.test(question)
-    let answer = 'AI integration is pending. Use “Summarise this view” for the current KPIs.'
-    if (summarise) {
-      if (report) answer = summary(report)
-      else answer = error || 'The report is loading. Please try again when the values appear.'
+  useEffect(() => {
+    history.current = []
+    setPending('')
+    return () => {
+      controller.current?.abort()
+      controller.current = null
     }
-    setMessages(previous => [...previous, { question, answer, context }])
+  }, [scope])
+
+  async function send(question: string) {
+    if (!question || controller.current || disabled) return
+    const request = new AbortController()
+    controller.current = request
+    setPending(question)
     input.current?.focus()
+    let messageScope = context
+    let answer: string
+    try {
+      const result = await askAssistant(question, scope, history.current, request.signal)
+      if (request.signal.aborted) return
+      answer = result.answer
+      messageScope = result.scope_label ?? context
+      if (result.intent) history.current = [...history.current, result.intent].slice(-4)
+    } catch {
+      if (request.signal.aborted) return
+      answer = 'I could not retrieve this report. Please try again.'
+    }
+    controller.current = null
+    setMessages(previous => [...previous, { question, answer, context: messageScope }].slice(-12))
+    setPending('')
   }
 
   function close() {
@@ -79,25 +91,30 @@ export function ControlTowerAssistant({ scope, categories, report, error }: Assi
     </header>
     <div className={styles.context}>
       <strong>Current filters</strong>
-      <p>{scope.year ? context : error || 'Loading filters…'}</p>
+      <p>{error || (scope.year ? context : report ? 'No reporting periods available.' : 'Loading filters…')}</p>
     </div>
     <div className={styles.messages} role="log" aria-label="Conversation" ref={log}>
-      <p>I can summarise the inventory and recovery values in your current view.</p>
+      <p>Ask about inventory risk, recovery, actions, RSCs, categories or vendors.</p>
       {messages.map(({ question, answer, context }, index) => <div key={index}>
         <p className={styles.question}>{question}</p>
         <p><small>{context}</small>{answer}</p>
       </div>)}
+      {pending && <div>
+        <p className={styles.question}>{pending}</p>
+        <p role="status">Checking the selected view...</p>
+      </div>}
     </div>
     <form onSubmit={event => {
       event.preventDefault()
+      if (disabled) return
       send(draft.trim())
       setDraft('')
     }}>
-      <button type="button" disabled={!report} onClick={() => send(prompt)}>{prompt}</button>
+      <button type="button" disabled={disabled} onClick={() => send(prompt)}>{prompt}</button>
       <div>
         <input autoFocus ref={input} aria-label="Message" placeholder="Ask about this view…"
-          value={draft} onChange={event => setDraft(event.target.value)} />
-        <button disabled={!draft.trim()}>Send</button>
+          maxLength={500} value={draft} onChange={event => setDraft(event.target.value)} />
+        <button disabled={!draft.trim() || disabled}>Send</button>
       </div>
     </form>
   </aside>

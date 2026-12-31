@@ -23,17 +23,18 @@ def scoped_snapshots(rsc_scope: Select, today: date) -> Select:
     )
 
 
-def vendor_page(
-    session: Session, rsc_scope: Select, today: date, year: int, month: int, filters: VendorFilters
-) -> VendorPage:
+def monthly_vendors(scope: Select, year: int, month: int, rscs: list[str]) -> Select:
     report = VendorPerformance
-    scope = scoped_snapshots(rsc_scope, today)
-    years = scope.with_only_columns(extract("year", report.date)).distinct()
     query = scope.where(report.date.between(
         date(year, month, 1), date(year, month, monthrange(year, month)[1])
     ))
-    if filters.rscs:
-        query = query.where(report.rsc_number.in_(filters.rscs))
+    if rscs:
+        query = query.where(report.rsc_number.in_(rscs))
+    return query
+
+
+def vendor_scores(query: Select) -> Select:
+    report = VendorPerformance
     # The query already covers one calendar month. Each RSC may report on a different day.
     ranked = query.add_columns(
         report.total_po, report.on_time_delivery_pct, report.dump_pct,
@@ -59,14 +60,24 @@ def vendor_page(
     score = performance_score(
         metrics.on_time_delivery_pct, metrics.vendor_return_pct, metrics.donate_pct, metrics.dump_pct,
     ).label("performance_score")
-    page = select(grouped, score)
+    return select(grouped, score)
+
+
+def vendor_page(
+    session: Session, rsc_scope: Select, today: date, year: int, month: int, filters: VendorFilters
+) -> VendorPage:
+    scope = scoped_snapshots(rsc_scope, today)
+    years = scope.with_only_columns(extract("year", VendorPerformance.date)).distinct()
+    query = monthly_vendors(scope, year, month, filters.rscs)
+    page = vendor_scores(query)
+    metrics = page.selected_columns
     relevance = []
     if filters.vendor_search:
         priority = search_priority(session, query, filters.vendor_search, metrics.vendor_id, partial_names=True)
         page = page.where(priority.is_not(None))
         relevance.append(priority)
     total = session.scalar(select(func.count()).select_from(page.subquery()))
-    column = score if filters.sort_by == "performance_score" else metrics[filters.sort_by]
+    column = metrics[filters.sort_by]
     order = column.asc() if filters.sort_order == "asc" else column.desc()
     page = page.order_by(
         *relevance, order, metrics.vendor_id

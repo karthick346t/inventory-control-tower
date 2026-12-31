@@ -1,5 +1,5 @@
 import { useAuth } from '../context/AuthContext'
-import { navigation, route } from '../routes/screens'
+import { navigation, route, screenTitle } from '../routes/screens'
 import { NotificationBell } from './Notifications'
 import { ProfileMenu } from './ProfileMenu'
 import { useBuyerCategories } from '../context/BuyerCategories'
@@ -40,7 +40,7 @@ function Sidebar() {
     <nav aria-label="Workspace">
       {navigation(user.screens).map(item => <a key={item.id} href={item.hash}
         aria-current={item === active ? 'page' : undefined}>
-        <Icon name={item.icon} />{item.title}
+        <Icon name={item.icon} />{screenTitle(item, user.role)}
       </a>)}
     </nav>
     <ProfileMenu profile={user} />
@@ -72,6 +72,8 @@ interface WorkspaceProps {
 export function Workspace({ today, children, landing = false, vendor = false, leadership = false, panel }: WorkspaceProps) {
   const [open, setOpen] = useState(() => window.innerWidth >= 1000)
   const { buyer, officer, options, selected, change } = useBuyerCategories()
+  const { user } = useAuth()
+  const regions = user.regions?.join(', ')
   const names = Object.values(options)
   return <div className={styles.workspace}>
     <header className={styles.header}>
@@ -86,6 +88,7 @@ export function Workspace({ today, children, landing = false, vendor = false, le
           selected={names.length === 1 ? names : selected.map(id => options[id])}
           onChange={values => change(Object.keys(options).filter(id => values.includes(options[id])))} />
       </div>}
+      {(buyer || officer) && regions && <span className={styles.region} title={regions}>Region: {regions}</span>}
       <time dateTime={today}>{dateLabel(today)}</time>
       <Bell />
     </header>

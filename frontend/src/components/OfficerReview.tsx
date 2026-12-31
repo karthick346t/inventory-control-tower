@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { reviewOfficerTasks, updateOfficerTasks } from '../services/buyer'
 import type { ExecutionItem, OfficerChange, Status } from '../types/buyer'
 import { actionLabel, dateLabel } from '../utils/format'
+import { CommonComment, TaskComment, taskComments } from './TaskComments'
 import { Alert } from './TaskControls'
 import { RemoveTask } from './TaskReview'
 import styles from './ViewTask.module.css'
@@ -47,6 +48,8 @@ export function OfficerReview({ ids, status, remove, close, saved }: ReviewProps
   const [failure, setFailure] = useState('')
   const { saving, error, save } = useExecution()
   const start = status === 'Assigned'
+  const bulk = ids.length > 1
+  const [common, setCommon] = useState(start ? taskComments.start : taskComments.complete)
   const target = start ? 'In Progress' : 'Completed'
   const count = rows.length || ids.length
 
@@ -105,16 +108,19 @@ export function OfficerReview({ ids, status, remove, close, saved }: ReviewProps
             <tr><td colSpan={13}><div className={styles.fields}>
               {!eligible && <strong>Action unavailable. Remove this task and ask the Buyer to revise it.
                 {!start && ' You can still comment individually.'}</strong>}
-              <label>Note {start ? '(optional)' : '(required)'}
-                <textarea rows={1} name={item.task_id} maxLength={500} required={!start} />
+              <label>Note (optional)
+                <TaskComment name={item.task_id} defaultComment={common} bulk={bulk} />
               </label>
             </div></td></tr>
           </tbody>)}
         </table></div>
         <footer className={styles.actions}>
+          {bulk && <CommonComment value={common} change={setCommon} />}
           <span role="alert">{error}</span>
-          <button type="button" disabled={saving} onClick={close}>Cancel</button>
-          <button disabled={saving || rows.some(row => !row.eligible)}>Update ({count})</button>
+          <div className={styles.reviewButtons}>
+            <button type="button" disabled={saving} onClick={close}>Cancel</button>
+            <button disabled={saving || rows.some(row => !row.eligible)}>Update ({count})</button>
+          </div>
         </footer>
       </form>}
   </dialog>

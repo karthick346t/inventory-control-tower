@@ -8,7 +8,7 @@ from app.features.access import AccessDenied, buyer_id, current_user, require_sc
 from app.schemas.auth import Screen
 from app.models import ICTUser, ReallocationRequest
 from app.repositories import buyer, reallocation as repo
-from app.repositories.access import assigned_rscs
+from app.repositories.access import assigned_locations, assigned_rscs
 from app.schemas.reallocation import (
     Filters, NewRequest, Owner, Profile, RequestRow, RequestStatus, Review, Status,
 )
@@ -24,10 +24,12 @@ def profile(session: Session, platform: Session, today: date) -> Profile:
     contact = repo.contact(platform, user_id)
     if not contact:
         raise AccessDenied
+    locations = assigned_locations(session, user_id)
     return Profile(
         user_id=user_id, name=contact[0], email=contact[1], role=user.role,
         categories=buyer.categories(session, user_id, today),
-        rscs=sorted(session.scalars(assigned_rscs(user_id))),
+        rscs=[rsc for rsc, _ in locations],
+        regions=sorted({region for _, region in locations if region}),
     )
 
 

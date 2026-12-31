@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Brand, Icon } from '../components/Workspace'
 import { useAuth } from '../context/AuthContext'
-import { navigation, route, screens } from '../routes/screens'
+import { navigation, route, screens, screenTitle } from '../routes/screens'
 import { dateLabel } from '../utils/format'
 import workspace from '../components/Workspace.module.css'
 import styles from './Entry.module.css'
@@ -102,7 +102,7 @@ export function Landing({ hash }: { hash: string }) {
       <nav aria-label="Workspace cards">
         {cards.map(item => <a href={item.hash} key={item.id}>
           <span><Icon name={item.icon} size={21} /></span>
-          <h2>{item.title}</h2>
+          <h2>{screenTitle(item, user.role)}</h2>
           <p>{item.id === '3' && officer ? 'Review completed assignments, action records and recovered value.' : item.description}</p>
           <b aria-hidden="true">→</b>
         </a>)}

@@ -64,17 +64,49 @@
   .summary { display: grid; }
 }
 
-.review { width: 96vw; }
-.rows { overflow: auto; max-height: 62vh; }
+.review { width: 96vw; --percentage-width: 155px; --field-gap: 12px; --review-inset: clamp(12px, 1.5vw, 24px); }
+.review[open], .review > form { display: flex; flex-direction: column; min-height: 0; }
+.review > header { flex: none; padding-inline: var(--review-inset); }
+.rows { overflow: auto; max-height: 62dvh; container-type: inline-size; }
+.review .actions { flex: none; align-items: end; padding: 12px var(--review-inset); gap: 12px 20px; }
+.review .actions strong { display: flex; align-items: center; min-height: 38px; }
+.review .actions span { order: 1; flex-basis: 100%; }
+.review .actions span:empty { display: none; }
+.commonComment { flex: 1 1 280px; }
+.reviewButtons { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; justify-content: end; }
+.reviewButtons button, .review .commonComment textarea { height: 38px; }
+.review .commonComment textarea { resize: none; line-height: 22px; }
+@media (max-width: 760px) {
+  .review > header { height: 50px; }
+  .review h2 { font-size: 18px; }
+  .review .actions { gap: 8px; }
+  .review .actions strong { min-height: 0; }
+  .commonComment { flex-basis: 100%; }
+  .reviewButtons button { padding-inline: 12px; }
+}
 .rows table { width: 100%; border-spacing: 0; text-align: left; font-size: 13px; }
 .rows th, .rows td { padding: 9px; border-bottom: 1px solid var(--border); overflow-wrap: normal; }
-.rows th { position: sticky; top: 0; background: var(--background); text-transform: uppercase; font-size: 12px; }
+.rows tr > :first-child { padding-left: var(--review-inset); }
+.rows tr > :last-child { padding-right: var(--review-inset); }
+.rows th { position: sticky; z-index: 1; top: 0; background: var(--background); text-transform: uppercase; font-size: 12px; }
 .rows tbody tr:first-child td { border-bottom: 0; }
-.rows tbody tr:last-child td { padding: 0 10px 14px; border-bottom: 2px solid var(--border); }
+.rows tbody tr:last-child td { padding: 0 var(--review-inset) 14px; border-bottom: 2px solid var(--border); }
 .rows tbody tr:first-child td:nth-child(3) { min-width: 115px; }
 .rows input, .body textarea { font: inherit; padding: 7px; border: 1px solid var(--border); border-radius: var(--radius); }
-.rows .fields { align-items: start; gap: 16px; }
-.rows .fields textarea { min-height: 34px; }
+.rows .fields {
+  position: sticky;
+  left: var(--review-inset);
+  max-width: calc(100cqi - 2 * var(--review-inset));
+  align-items: start;
+  gap: var(--field-gap);
+}
+.rows .fields textarea, .rows .percentage input { min-height: 36px; }
+@container (min-width: 500px) {
+  .rows table:has(.percentage) .fields:not(:has(.percentage)) { padding-left: calc(var(--percentage-width) + var(--field-gap)); }
+}
+@container (max-width: 499px) {
+  .rows .fields .percentage { width: 100%; }
+}
 .choice { padding: 8px 12px; border: 1px solid var(--green); border-radius: var(--radius); color: var(--green); font-weight: 600; white-space: nowrap; }
 .rows .choice { width: 128px; height: 36px; display: grid; place-items: center; padding: 0; }
 .choice:hover:enabled, .rows .choice { background: var(--selected); }
@@ -82,7 +114,7 @@
 .choice:disabled { opacity: .45; cursor: default; }
 .remove { color: var(--red); padding: 8px; display: grid; margin: auto; border-radius: var(--radius); }
 .remove:hover { background: var(--background); }
-.percentage { width: 155px; }
+.percentage { width: var(--percentage-width, 155px); }
 .dialog .percentage input { width: 100%; font: inherit; padding: 7px; border: 1px solid var(--border); border-radius: var(--radius); }
 .dialog .percentage input[aria-invalid=true] { border-color: var(--red); }
 .percentage small { color: var(--red); font-size: 12px; }
@@ -90,11 +122,12 @@
 .body { padding: 20px; display: grid; gap: 18px; }
 .body section { background: var(--selected); color: var(--green); padding: 14px; min-height: 106px; border-radius: var(--radius); }
 .body h3 { margin: 0; }
+.recommendation section p { margin: 8px 0 14px; line-height: 1.45; color: var(--text); }
+.recommendation section textarea { color: var(--text); background: white; }
 .body div { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 8px; }
 .body label { display: grid; gap: 6px; }
 .body textarea { width: 100%; resize: vertical; }
 @media (max-width: 900px) {
-  .rows .fields { position: sticky; left: 10px; width: calc(96vw - 64px); }
   .recommendation h2 { font-size: 18px; }
 }
 .fields { display: flex; flex-wrap: wrap; gap: 9px; border: 0; margin: 0; padding: 0; min-width: 0; }

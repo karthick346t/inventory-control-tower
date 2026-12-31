@@ -1,5 +1,5 @@
 import { apiFetch } from './session'
-import type { FilterOptions, Insights, Performance, Ranking, Scope } from '../types/leadership'
+import type { AssistantAnswer, AssistantIntent, FilterOptions, Insights, Performance, Ranking, Scope } from '../types/leadership'
 
 async function report<T>(path: string, scope: Scope, signal: AbortSignal, order?: Ranking) {
   const params = new URLSearchParams()
@@ -29,4 +29,14 @@ export function getInsights(scope: Scope, signal: AbortSignal) {
 
 export function getPerformance(scope: Scope, signal: AbortSignal, order: Ranking) {
   return report<Performance>('rsc-performance', scope, signal, order)
+}
+
+export async function askAssistant(question: string, filters: Scope, history: AssistantIntent[], signal: AbortSignal): Promise<AssistantAnswer> {
+  const response = await apiFetch('/api/v1/leadership/assistant', {
+    method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, filters, history }),
+  })
+  if (!response.ok) throw new Error('Assistant unavailable')
+  return response.json()
 }

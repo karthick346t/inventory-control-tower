@@ -14,6 +14,7 @@ class Profile(BaseModel):
     role: str
     categories: dict[str, str]
     rscs: list[str]
+    regions: list[str]
 
 
 class Owner(BaseModel):

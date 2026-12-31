@@ -1,5 +1,5 @@
 import { apiFetch } from './session'
-import type { BuyerInsights, ExecutionItem, OfficerChange, OfficerPage, OpenTask, ReviewItem, Scope, TaskChange, WorkFilters, Worklist } from '../types/buyer'
+import type { BuyerInsights, BuyerReasoning, ExecutionItem, OfficerChange, OfficerPage, OpenTask, ReviewItem, Scope, TaskChange, WorkFilters, Worklist } from '../types/buyer'
 
 async function request<T>(path: string, signal: AbortSignal, params = new URLSearchParams(), area = 'buyer') {
   const response = await apiFetch('/api/v1/' + area + '/' + path + '?' + params, { signal })
@@ -65,6 +65,24 @@ export async function reviewTasks(task_ids: string[], categories: string[], sign
 }
 
 export class TaskConflict extends Error {}
+
+export async function getReasoning(task: ReviewItem, signal: AbortSignal): Promise<BuyerReasoning | null> {
+  const response = await apiFetch('/api/v1/buyer/reasoning', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ task_id: task.item.task_id, updated_at: task.updated_at }),
+  })
+  if (!response.ok) return null
+  const result: BuyerReasoning = await response.json()
+  return result.recommended === task.recommended ? result : null
+}
+
+export async function submitFeedback(receipt: string, feedback: string) {
+  const response = await apiFetch('/api/v1/buyer/feedback', {
+    method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ receipt, feedback }),
+  })
+  if (!response.ok) throw new Error('Feedback could not be saved.')
+}
 
 export async function saveTasks(changes: TaskChange[]) {
   const response = await apiFetch('/api/v1/buyer/task-changes', {

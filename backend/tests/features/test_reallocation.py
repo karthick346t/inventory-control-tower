@@ -7,17 +7,25 @@ from sqlalchemy import select
 
 from app.features import reallocation as service
 from app.features.access import AccessDenied
-from app.models import ReallocationRequest, UserCategory
+from app.models import ReallocationRequest, UserCategory, UserRSC
 from app.repositories.buyer import categories
 from app.schemas.reallocation import Filters, NewRequest, Review
 from tests.fixtures.reallocation import DAY, NOW, TODAY, ReallocationFixture
 
 
 def test_profiles_and_null_categories(allocation: ReallocationFixture) -> None:
+    allocation.db.add_all([
+        UserRSC(user_id="qc", rsc_number="1", region="West"),
+        UserRSC(user_id="qc", rsc_number="2", region="East"),
+        UserRSC(user_id="qc", rsc_number="3", region="East"),
+        UserRSC(user_id="ic", rsc_number="4", region="North"),
+    ])
+    regions = {"buyer": ["East"], "qc": ["East", "West"], "ic": ["North"]}
     for user, role in allocation.roles.items():
         allocation.db.info["subject"] = user
         profile = service.profile(allocation.db, allocation.platform, TODAY)
         assert (profile.name, profile.email, profile.role) == (role, user + "@example.com", role)
+        assert profile.regions == regions.get(user, [])
         assert list(profile.categories) == {"buyer": ["Z"], "qc": ["A"]}.get(user, [])
 
 

@@ -10,7 +10,7 @@ def test_database_boundaries() -> None:
     assert PlatformBase.metadata is not ICTBase.metadata
     assert set(PlatformBase.metadata.tables) == {"sobeys.user_master"}
     assert "sobeys.user_master" not in ICTBase.metadata.tables
-    assert len(ICTBase.metadata.tables) == 14
+    assert len(ICTBase.metadata.tables) == 15
     for base in (PlatformBase, ICTBase):
         for table in base.metadata.tables.values():
             assert table.schema == "sobeys"
@@ -38,9 +38,9 @@ def test_composite_key_order() -> None:
 
 def test_ict_column_types_and_defaults() -> None:
     columns = [col for table in ICTBase.metadata.tables.values() for col in table.c]
-    assert len(columns) == 113
+    assert len(columns) == 122
     timestamps = [col.type for col in columns if isinstance(col.type, DateTime)]
-    assert len(timestamps) == 6
+    assert len(timestamps) == 8
     assert all((timestamp.timezone for timestamp in timestamps))
     money = [col.type for col in columns if isinstance(col.type, Numeric)]
     assert len(money) == 13

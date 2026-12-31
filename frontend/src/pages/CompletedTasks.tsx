@@ -1,4 +1,5 @@
 import { TaskId } from '../components/TaskId'
+import { buyerHistoryTitle } from '../routes/screens'
 import { useBuyerCategories } from '../context/BuyerCategories'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Workspace'
@@ -38,7 +39,8 @@ export function DateField({ label, value, min, max, onChange, emptyLabel }: {
 }
 
 export function CompletedTasks() {
-  const { selected, ready } = useBuyerCategories()
+  const { selected, ready, buyer } = useBuyerCategories()
+  const title = buyer ? buyerHistoryTitle : 'Completed Tasks'
   const [query, setQuery] = useState<TaskQuery>(defaults)
   const [search, setSearch] = useState('')
   const [rscOptions, setRscOptions] = useState<string[]>([])
@@ -90,8 +92,8 @@ export function CompletedTasks() {
   const nextSort = query.sort === null ? 'asc' : query.sort === 'asc' ? 'desc' : null
   const direction = query.sort === 'asc' ? 'ascending' : query.sort === 'desc' ? 'descending' : 'none'
   return <>
-    <h1 className={styles.title}>Completed Tasks</h1>
-    <div className={styles.filters} role="group" aria-label="Completed Tasks filters">
+    <h1 className={styles.title}>{title}</h1>
+    <div className={styles.filters} role="group" aria-label={title + ' filters'}>
       <DateField label="From" value={from} max={to}
         onChange={value => { if (value) filter({ from: value, to }) }} />
       <DateField label="To" value={to} min={from}
@@ -111,9 +113,9 @@ export function CompletedTasks() {
     {invalid ? <p role="alert">From date must be on or before To date.</p>
       : error ? <p role="alert" className={styles.message}>{error} <button onClick={() => filter({})}>Retry</button></p>
       : !data ? <p role="status" className={styles.message}>Loading completed tasks…</p>
-      : <section className={styles.results} aria-label="Completed Tasks results">
+      : <section className={styles.results} aria-label={title + ' results'}>
         <div className={styles.scroll} tabIndex={0}>
-          <table aria-label="Completed Tasks">
+          <table aria-label={title}>
             <thead><tr>
               <th>Task ID</th><th>Alert</th><th>Action type</th><th>Article ID</th>
               <th>Article name</th><th>RSC</th><th>Completed date</th>

@@ -158,14 +158,17 @@ def test_bulk_assignment_and_replay(buyer_data: BuyerFixture) -> None:
     assert review.items[0].officer_id == "officer"
     buyer_data.session.rollback()
     second.action, second.markdown_percentage = "Vendor Return", None
+    first.comment, second.comment = "", "Check delivery"
     buyer_data.save(first, second)
     with pytest.raises(buyer.TaskConflict):
         buyer_data.save(first)
     with pytest.raises(ValueError):
         buyer_data.save(first, first)
-    assert buyer_data.page().pending == 0
+    assert buyer_data.page().pending == 2
+    assert buyer_data.page().pending_ids == []
     rows = list(buyer_data.session.scalars(select(TaskVersion).order_by(TaskVersion.updated_at)))
     assert [r.status for r in rows] == ["Pending", "Pending", "Assigned", "Assigned"]
+    assert {row.task_id: row.comment for row in rows[2:]} == {first.task_id: "", second.task_id: "Check delivery"}
     assert all(((r.buyer_user_id, r.executed_user_id) == ("buyer", "buyer") for r in rows[2:]))
     assert (
         buyer.details(buyer_data.session, NOW, first.task_id, []).action_history[0].status
@@ -335,7 +338,7 @@ def test_missing_or_conflicting_mapping(buyer_data: BuyerFixture) -> None:
         buyer_data.save(change)
 
 
-def test_assigned_edit_locks_action_and_requires_revision_comment(buyer_data: BuyerFixture) -> None:
+def test_assigned_edit_locks_action_and_allows_revision_without_comment(buyer_data: BuyerFixture) -> None:
     (change,) = buyer_data.prepare_changes("one", status="Assigned")
     change.markdown_percentage = 35
     with pytest.raises(ValueError):
@@ -346,10 +349,10 @@ def test_assigned_edit_locks_action_and_requires_revision_comment(buyer_data: Bu
     change.updated_at = NOW
     change.action, change.markdown_percentage = "Dump", None
     change.due_date = TODAY + 6 * DAY
-    with pytest.raises(ValueError):
-        buyer_data.save(change, now=NOW + 6 * DAY)
-    change.comment = "Code date reached"
+    change.comment = ""
     buyer_data.save(change, now=NOW + 6 * DAY)
+    revision = buyer_data.session.get(TaskVersion, (change.task_id, NOW + 6 * DAY))
+    assert (revision.status, revision.action_type, revision.comment) == ("Assigned", "Dump", "")
 
 
 def test_future_version_blocks_dispatch(buyer_data: BuyerFixture) -> None:
@@ -500,3 +503,17 @@ def test_dispatch_rechecks_vendor_flag_after_review(buyer_data: BuyerFixture) ->
         buyer_data.save(change)
     assert buyer_data.page().pending_ids == [change.task_id]
     assert buyer_data.session.scalar(select(Notification)) is None
+
+def test_pending_count_ignores_only_status(buyer_data: BuyerFixture) -> None:
+    for key, status, cost in (("a", "Pending", "10"), ("b", "Assigned", "20"),
+                              ("c", "In Progress", "30"), ("d", "Completed", "40")):
+        buyer_data.line(key, cost)
+        buyer_data.version(key, status)
+    for status in ("Pending", "Assigned", "In Progress"):
+        page = buyer_data.page(statuses=[status])
+        assert page.pending == 3 and page.total == 1
+        assert page.pending_ids == (["task-a"] if status == "Pending" else [])
+    assert buyer_data.page(statuses=["Pending"], min_cost=20).pending == 2
+    assert buyer_data.page(statuses=["Assigned"], deadline="today").pending == 2
+    assert buyer_data.page(statuses=["Pending"], search="task-c").pending == 1
+    assert buyer_data.page(statuses=["Assigned"], rscs=["unknown"]).pending == 0

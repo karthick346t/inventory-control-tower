@@ -108,6 +108,7 @@ def test_officer_completion_outcomes_and_replay(buyer_data: BuyerFixture) -> Non
         buyer_data.execution(str(i), action=action, elapsed=15 if action == "Dump" else 10)
         for i, action in enumerate(("Vendor Return", "Markdown", "Donate", "Dump"))
     ]
+    changes[0].comment = ""
     officer.execute(buyer_data.session, OfficerBatch(changes=changes), lambda: NOW)
     with pytest.raises(buyer.TaskConflict):
         officer.execute(buyer_data.session, changes[0], lambda: NOW + DAY)
@@ -126,6 +127,7 @@ def test_officer_completion_outcomes_and_replay(buyer_data: BuyerFixture) -> Non
     buyer_data.session.info["subject"] = "officer"
     for i, recovered in enumerate((100, 75, 0, 0)):
         completed = buyer_data.session.get(TaskVersion, (changes[i].task_id, NOW))
+        assert completed.comment == changes[i].comment
         assert (completed.buyer_user_id, completed.executed_user_id) == ("buyer", "officer")
         po = buyer_data.session.get(PurchaseOrder, str(i))
         assert (po.qty, po.inventory_cost, po.qty_received) == (0, 0, 12)
@@ -154,15 +156,19 @@ def test_officer_start_stale_and_comment(buyer_data: BuyerFixture) -> None:
         officer.execute(buyer_data.session, change, lambda: NOW + DAY)
     change.updated_at = NOW
     change.status = "In Progress"
-    for target in ("Completed", "In Progress"):
-        change.target = target
-        with pytest.raises(ValueError):
-            officer.execute(buyer_data.session, change, lambda: NOW + DAY)
+    change.target = "Completed"
+    with pytest.raises(ValueError):
+        officer.execute(buyer_data.session, change, lambda: NOW + DAY)
+    change.target = "In Progress"
+    change.comment = ""
+    officer.execute(buyer_data.session, change, lambda: NOW + timedelta(minutes=1))
+    change.updated_at = NOW + timedelta(minutes=1)
     change.comment = "Expired"
     officer.execute(buyer_data.session, change, lambda: NOW + DAY)
     rows = list(buyer_data.session.scalars(select(TaskVersion).order_by(TaskVersion.updated_at)))
     assert all(((r.buyer_user_id, r.executed_user_id) == ("buyer", "officer") for r in rows[1:]))
-    assert [r.status for r in rows] == ["Assigned", "In Progress", "In Progress"]
+    assert [r.status for r in rows] == ["Assigned", "In Progress", "In Progress", "In Progress"]
+    assert rows[-2].comment == ""
     assert (rows[-1].executed_user_id, rows[-1].comment, rows[-1].action_type) == (
         "officer",
         "Expired",

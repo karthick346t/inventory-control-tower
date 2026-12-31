@@ -52,3 +52,8 @@ def permitted_categories(user_id: str, today: date) -> Select:
 
 def assigned_rscs(user_id: str) -> Select:
     return select(UserRSC.rsc_number).where(UserRSC.user_id == user_id)
+
+
+def assigned_locations(session: Session, user_id: str) -> list[tuple[str, str]]:
+    query = assigned_rscs(user_id).add_columns(UserRSC.region).order_by(UserRSC.rsc_number)
+    return [(rsc, region) for rsc, region in session.execute(query)]

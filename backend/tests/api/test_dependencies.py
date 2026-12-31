@@ -33,5 +33,5 @@ def test_csrf_and_atomic_update(auth_client: AuthenticationFixture) -> None:
 def test_all_business_routes_require_authentication(
     auth_client: AuthenticationFixture, path: str, method: str
 ) -> None:
-    assert len(BUSINESS_OPERATIONS) == 29
+    assert len(BUSINESS_OPERATIONS) == 32
     assert auth_client.client.request(method, path).status_code == 401

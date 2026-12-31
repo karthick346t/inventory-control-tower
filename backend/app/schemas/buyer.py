@@ -131,6 +131,27 @@ class TaskReview(BaseModel):
     total: Money
 
 
+class ReasoningRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: str = Field(min_length=1, max_length=50)
+    updated_at: AwareDatetime
+
+
+class BuyerReasoning(BaseModel):
+    recommended: Action
+    explanation: str
+    status: Literal["generated", "unavailable", "timeout"]
+    receipt: str | None = None
+
+
+class BuyerFeedback(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    receipt: str = Field(min_length=1, max_length=4096)
+    feedback: str = Field(min_length=1, max_length=500)
+
+
 class TaskChange(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
